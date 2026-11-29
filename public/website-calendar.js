@@ -82,7 +82,7 @@ function init(){
   for(const value of allowedTimes.filter(t=>available.includes(t))){const option=document.createElement('option');option.value=value;option.textContent=value.replace(':','.')+' Uhr';timeSelect.appendChild(option);}
   timeSelect.value=available.includes(previous)?previous:'';
   if(previous&&!available.includes(previous))timeSelect.setCustomValidity(timeProblem());else timeSelect.setCustomValidity('');
-  timeHint.textContent=!chosenDate()?'Bitte zuerst ein Datum wählen.':loadedPeople!==partySize()?'Verfügbare Uhrzeiten werden geprüft …':!available.length?'Für diese Personenzahl sind an diesem Datum keine Ankunftszeiten mehr verfügbar. Bitte ein anderes Datum wählen.':previous&&!available.includes(previous)?'Die gewählte Uhrzeit ist nicht mehr verfügbar. Bitte eine andere Uhrzeit wählen.':'Maximal 35 Personen pro Ankunftszeit; bei einer bereits eingetragenen Gruppe ab 25 Personen maximal 45. Voll belegte Zeiten werden ausgeblendet.';
+  timeHint.textContent=!chosenDate()?'Bitte zuerst ein Datum wählen.':loadedPeople!==partySize()?'Verfügbare Uhrzeiten werden geprüft …':!available.length?'Für diese Personenzahl sind an diesem Datum keine Ankunftszeiten mehr verfügbar. Bitte ein anderes Datum wählen.':previous&&!available.includes(previous)?'Die gewählte Uhrzeit ist nicht mehr verfügbar. Bitte eine andere Uhrzeit wählen.':'Maximal 6 Reservationen und 35 Personen pro Ankunftszeit; bei einer bereits eingetragenen Gruppe ab 25 Personen maximal 45. Voll belegte Zeiten werden ausgeblendet.';
  }
  function gondolaProblem(){
   if(!gondola?.checked)return '';

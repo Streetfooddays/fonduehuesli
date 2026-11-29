@@ -9,7 +9,7 @@ begin
  end if;
  return query
  with occupancy as (
-  select r.date as day,substring(replace(btrim(r.time),'.',':') from 1 for 5) as arrival,sum(greatest(r.people,0)) as people,max(greatest(r.people,0)) as largest_group
+  select r.date as day,substring(replace(btrim(r.time),'.',':') from 1 for 5) as arrival,sum(greatest(r.people,0)) as people,max(greatest(r.people,0)) as largest_group,count(*) as booking_count
   from public.reservations r
   where r.date between p_from and p_to and r.deleted_at is null
    and r.status in ('Offen','Rückfrage nötig','Bestätigt')
@@ -20,7 +20,7 @@ begin
  )
  select c.date,c.status,c.is_open,c.bookable,c.gondolas_available,
   array(select s.arrival from slots s left join occupancy o on o.day=c.date and o.arrival=s.arrival
-   where c.bookable and coalesce(o.people,0)+p_people<=case when o.largest_group>=25 then 45 else 35 end order by s.arrival)
+   where c.bookable and coalesce(o.booking_count,0)<6 and coalesce(o.people,0)+p_people<=case when o.largest_group>=25 then 45 else 35 end order by s.arrival)
  from public.reservation_calendar_gondolas(p_from,p_to) c order by c.date;
 end;
 $$;

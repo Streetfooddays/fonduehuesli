@@ -34,6 +34,19 @@ begin
  assert '18:15'=any(a),'Existing group of 25 raises the limit to 45';
  select available_times into a from public.reservation_calendar_arrivals(d,d,10);
  assert not ('18:15'=any(a)),'Group size must fit remaining capacity';
+ insert into public.reservations(id,date,time,period,people,data,status,source)
+ select 'test-arrival-count-'||n,d,'19:00','abend',1,'{}','Offen','Test' from generate_series(1,5) n;
+ select available_times into a from public.reservation_calendar_arrivals(d,d,2);
+ assert '19:00'=any(a),'Five bookings leave room for a sixth';
+ insert into public.reservations(id,date,time,period,people,data,status,source) values ('test-arrival-sixth',d,'19:00','abend',1,'{}','Bestätigt','Test');
+ select available_times into a from public.reservation_calendar_arrivals(d,d,1);
+ assert not ('19:00'=any(a)),'Six bookings close a slot even with only six people';
+ update public.reservations set people=25 where id='test-arrival-sixth';
+ select available_times into a from public.reservation_calendar_arrivals(d,d,1);
+ assert not ('19:00'=any(a)),'Large group does not override six-booking limit';
+ update public.reservations set status='Storniert' where id='test-arrival-sixth';
+ select available_times into a from public.reservation_calendar_arrivals(d,d,1);
+ assert '19:00'=any(a),'Cancellation reopens the sixth booking';
  assert not exists(select 1 from public.mail_outbox where reservation_id like 'test-arrival-%');
 end $test$;
 set local role anon;

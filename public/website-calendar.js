@@ -3,7 +3,7 @@
 function init(){
  const input=document.getElementById('input-618423413317317508');
  if(!input||input.dataset.fhCalendar)return;
- const form=input.closest('form');if(!form)return;input.dataset.fhCalendar='arrivals-20261129';
+ const form=input.closest('form');if(!form)return;input.dataset.fhCalendar='half-hour-20261129';
  const endpoint='https://lfngszulhqncyqkxlcbs.supabase.co/rest/v1/rpc/reservation_calendar_arrivals';
  const key='sb_publishable_u_9eWGABqMzXDZ6bvjRSBQ_8YH176Fw';
  const pad=n=>String(n).padStart(2,'0');
@@ -58,7 +58,7 @@ function init(){
  if(oldTime){
   timeSelect=document.createElement('select');timeSelect.id=oldTime.id;timeSelect.name=oldTime.name;timeSelect.className=oldTime.className+' wsite-form-select';timeSelect.required=true;timeSelect.setAttribute('aria-required','true');timeSelect.dataset.fhTimeSelect='1';timeSelect.style.cssText='box-sizing:border-box;min-height:44px;max-width:100%;padding:8px 10px;background:#fffdf9;color:#30271f;font-size:16px;';
   const empty=document.createElement('option');empty.value='';empty.textContent='Uhrzeit wählen';empty.disabled=true;empty.selected=true;timeSelect.appendChild(empty);
-  for(let n=17*60;n<=21*60+30;n+=15){const v=pad(Math.floor(n/60))+':'+pad(n%60),opt=document.createElement('option');opt.value=v;opt.textContent=v.replace(':','.')+' Uhr';allowedTimes.push(v);timeSelect.appendChild(opt);}
+  for(let n=17*60;n<=21*60+30;n+=30){const v=pad(Math.floor(n/60))+':'+pad(n%60),opt=document.createElement('option');opt.value=v;opt.textContent=v.replace(':','.')+' Uhr';allowedTimes.push(v);timeSelect.appendChild(opt);}
   const value=oldTime.value.trim().replace('.',':');if(allowedTimes.includes(value))timeSelect.value=value;oldTime.replaceWith(timeSelect);timeSelect.onchange=()=>{approvedUntil=0;timeSelect.setCustomValidity('');};
  }
  const gondola=document.getElementById('checkbox-0-_u643396129652693572'),people=document.getElementById('input-847606787351375730');

@@ -20,7 +20,7 @@ test('same-day cutoff uses Zurich time at noon, including daylight saving time',
  assert(beforeSwissNoon('2026-11-22',new Date('2026-11-21T22:00:00Z')));
  assert(!beforeSwissNoon('2027-06-01',new Date('2027-06-01T10:00:00Z')));
 });
-const allArrivalTimes=Array.from({length:19},(_,i)=>`${String(17+Math.floor(i/4)).padStart(2,'0')}:${String(i%4*15).padStart(2,'0')}`);
+const allArrivalTimes=Array.from({length:10},(_,i)=>`${String(17+Math.floor(i/2)).padStart(2,'0')}:${String(i%2*30).padStart(2,'0')}`);
 const tick=()=>new Promise(r=>setImmediate(r));
 function widget(){
  const {document,window}=parseHTML('<html><head></head><body><form><p>Für den gleichen Tag bitte anrufen ab 13.00 Uhr auf 079 484 46 84</p><input id="input-618423413317317508" name="date"><input id="input-367563345927268218" name="time"><button type="submit">Absenden</button></form></body></html>');
@@ -31,7 +31,7 @@ function widget(){
  vm.runInNewContext(readFileSync('public/website-calendar.js','utf8'),{document,window,Date:Clock,Intl,Event:window.Event,AbortController,setTimeout,clearTimeout,setInterval:()=>0,fetch:async()=>{if(fail)throw Error('offline');return {ok:true,json:async()=>api.map(a=>({...a,available_times:allArrivalTimes}))};}});
  return {document,setTime:v=>now=v,setAPI:v=>api=v,setFail:v=>fail=v};
 }
-test('website shows live colors, closed days and 19 quarter-hour arrival options',async()=>{
+test('website shows live colors, closed days and 10 half-hour arrival options',async()=>{
  const {document}=widget();document.querySelector('.fh-date-trigger').click();await tick();
  assert.equal(document.querySelector('[data-date="2026-11-21"]').disabled,false);
  assert.equal(document.querySelector('[data-date="2026-11-22"]').disabled,true);
@@ -39,7 +39,7 @@ test('website shows live colors, closed days and 19 quarter-hour arrival options
  assert.equal(document.querySelector('[data-date="2026-11-24"]').disabled,false);
  assert(document.querySelector('[data-date="2026-11-25"]').classList.contains('fh-red'));
  assert.equal(document.querySelector('[data-date="2026-11-25"]').disabled,true);
- const opts=[...document.querySelectorAll('[data-fh-time-select] option')].slice(1).map(o=>o.value);assert.equal(opts.length,19);assert.equal(opts[0],'17:00');assert.equal(opts.at(-1),'21:30');
+ const opts=[...document.querySelectorAll('[data-fh-time-select] option')].slice(1).map(o=>o.value);assert.equal(opts.length,10);assert.equal(opts[0],'17:00');assert.equal(opts.at(-1),'21:30');
  assert(document.querySelector('form p').textContent.includes('online bis 12.00 Uhr'));
 });
 test('selection rechecks the book and refuses a date newly set red',async()=>{
@@ -105,8 +105,8 @@ test('full arrival times disappear and a newly full selection cannot be submitte
  const x=gondolaWidget();x.setAvailable(true);x.setTimes(allArrivalTimes.filter(t=>t!=='18:00'));await chooseGondolaDate(x);
  const select=x.document.querySelector('[data-fh-time-select]');
  assert(![...select.querySelectorAll('option')].some(o=>o.value==='18:00'));
- assert([...select.querySelectorAll('option')].some(o=>o.value==='18:15'));
- select.value='18:15';x.setTimes(allArrivalTimes.filter(t=>!['18:00','18:15'].includes(t)));x.document.querySelector('button[type=submit]').click();await tick();
+ assert([...select.querySelectorAll('option')].some(o=>o.value==='18:30'));
+ select.value='18:30';x.setTimes(allArrivalTimes.filter(t=>!['18:00','18:30'].includes(t)));x.document.querySelector('button[type=submit]').click();await tick();
  assert.equal(x.submitted(),0);assert.equal(select.value,'');assert(select.validityMessage.includes('nicht mehr verfügbar'));
 });
 test('changing party size reloads times and removes times that no longer fit',async()=>{

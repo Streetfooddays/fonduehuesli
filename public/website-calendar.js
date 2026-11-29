@@ -3,13 +3,13 @@
 function init(){
  const input=document.getElementById('input-618423413317317508');
  if(!input||input.dataset.fhCalendar)return;
- const form=input.closest('form');if(!form)return;input.dataset.fhCalendar='gondola-20261122';
- const endpoint='https://lfngszulhqncyqkxlcbs.supabase.co/rest/v1/rpc/reservation_calendar_gondolas';
+ const form=input.closest('form');if(!form)return;input.dataset.fhCalendar='arrivals-20261129';
+ const endpoint='https://lfngszulhqncyqkxlcbs.supabase.co/rest/v1/rpc/reservation_calendar_arrivals';
  const key='sb_publishable_u_9eWGABqMzXDZ6bvjRSBQ_8YH176Fw';
  const pad=n=>String(n).padStart(2,'0');
  function swissNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {date:p.year+'-'+p.month+'-'+p.day,hour:Number(p.hour)};}
  function permitted(iso){const n=swissNow();return !!availability[iso]?.bookable&&(iso>n.date||iso===n.date&&n.hour<12);}
- let availability={},loading=null,error='',selected='',month=0,approvedUntil=0;
+ let availability={},loading=null,error='',selected='',month=0,approvedUntil=0,loadedPeople=0;
  const minMonth=2026*12+10,maxMonth=2027*12+1;
  const dialog=document.createElement('dialog');dialog.id='fh-date-dialog';dialog.setAttribute('aria-labelledby','fh-date-title');
  dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht</p><button type="button" class="fh-close">Schliessen</button>';
@@ -38,11 +38,12 @@ function init(){
   dialog.querySelector('#fh-calendar-retry').hidden=!error;
  }
  function refresh(){
-  if(loading)return loading;
+  if(loading)return loading.then(ok=>loadedPeople===partySize()?ok:refresh());
+  const requestedPeople=partySize();
   loading=(async()=>{const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
-   try{const res=await fetch(endpoint,{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_from:'2026-11-11',p_to:'2027-02-06'}),cache:'no-store',signal:controller.signal});if(!res.ok)throw Error('Verbindung fehlgeschlagen');const data=await res.json();if(!Array.isArray(data)||!data.length)throw Error('Keine Verfügbarkeit');availability=Object.fromEntries(data.map(a=>[a.date,a]));error='';return true;}
+   try{const res=await fetch(endpoint,{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_from:'2026-11-11',p_to:'2027-02-06',p_people:requestedPeople}),cache:'no-store',signal:controller.signal});if(!res.ok)throw Error('Verbindung fehlgeschlagen');const data=await res.json();if(!Array.isArray(data)||!data.length)throw Error('Keine Verfügbarkeit');availability=Object.fromEntries(data.map(a=>[a.date,a]));loadedPeople=requestedPeople;error='';return true;}
    catch{availability={};error='Die Verfügbarkeit konnte nicht geladen werden. Bitte erneut versuchen oder anrufen: 079 484 46 84.';return false;}
-   finally{clearTimeout(timeout);loading=null;updateGondola();if(dialog.open)render();}
+   finally{clearTimeout(timeout);loading=null;updateGondola();updateTimes();if(dialog.open)render();}
   })();if(dialog.open)render();return loading;
  }
  function open(){if(dialog.open)return;const a=(selected||swissNow().date).split('-');month=Math.min(maxMonth,Math.max(minMonth,Number(a[0])*12+Number(a[1])-1));render();dialog.showModal();refresh();dialog.querySelector('.fh-close').focus();}
@@ -58,7 +59,7 @@ function init(){
   timeSelect=document.createElement('select');timeSelect.id=oldTime.id;timeSelect.name=oldTime.name;timeSelect.className=oldTime.className+' wsite-form-select';timeSelect.required=true;timeSelect.setAttribute('aria-required','true');timeSelect.dataset.fhTimeSelect='1';timeSelect.style.cssText='box-sizing:border-box;min-height:44px;max-width:100%;padding:8px 10px;background:#fffdf9;color:#30271f;font-size:16px;';
   const empty=document.createElement('option');empty.value='';empty.textContent='Uhrzeit wählen';empty.disabled=true;empty.selected=true;timeSelect.appendChild(empty);
   for(let n=17*60;n<=21*60+30;n+=15){const v=pad(Math.floor(n/60))+':'+pad(n%60),opt=document.createElement('option');opt.value=v;opt.textContent=v.replace(':','.')+' Uhr';allowedTimes.push(v);timeSelect.appendChild(opt);}
-  const value=oldTime.value.trim().replace('.',':');if(allowedTimes.includes(value))timeSelect.value=value;oldTime.replaceWith(timeSelect);timeSelect.onchange=()=>timeSelect.setCustomValidity('');
+  const value=oldTime.value.trim().replace('.',':');if(allowedTimes.includes(value))timeSelect.value=value;oldTime.replaceWith(timeSelect);timeSelect.onchange=()=>{approvedUntil=0;timeSelect.setCustomValidity('');};
  }
  const gondola=document.getElementById('checkbox-0-_u643396129652693572'),people=document.getElementById('input-847606787351375730');
  let gondolaHint;
@@ -66,8 +67,22 @@ function init(){
   gondolaHint=document.createElement('p');gondolaHint.id='fh-gondola-status';gondolaHint.setAttribute('role','status');gondolaHint.setAttribute('aria-live','polite');gondolaHint.style.cssText='font:16px/1.5 Arial,sans-serif;margin:10px 0;color:#30271f;background:#fff6e7;padding:10px 12px;border-radius:5px;';
   gondola.closest('.wsite-form-field').appendChild(gondolaHint);gondola.setAttribute('aria-describedby',gondolaHint.id);
   gondola.addEventListener('change',()=>{approvedUntil=0;updateGondola();if(chosenDate())refresh();});
-  people?.addEventListener('change',()=>{approvedUntil=0;updateGondola();});
-  input.addEventListener('change',()=>{approvedUntil=0;updateGondola();});
+  people?.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();if(chosenDate())refresh();});
+  input.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();});
+ }
+ const timeHint=document.createElement('p');timeHint.id='fh-time-status';timeHint.setAttribute('role','status');timeHint.setAttribute('aria-live','polite');
+ if(timeSelect){timeSelect.after(timeHint);timeSelect.setAttribute('aria-describedby',timeHint.id);}
+ function partySize(){const n=Number(String(people?.value||'1').replace(/[^0-9]/g,''));return Number.isInteger(n)&&n>0?n:1;}
+ function availableTimes(){const a=availability[chosenDate()];return loadedPeople===partySize()&&Array.isArray(a?.available_times)?a.available_times:[];}
+ function timeProblem(){return timeSelect&&!availableTimes().includes(timeSelect.value)?'Diese Uhrzeit ist für eure Personenzahl nicht mehr verfügbar. Bitte eine andere Uhrzeit wählen.':'';}
+ function updateTimes(){
+  if(!timeSelect)return;
+  const previous=timeSelect.value,available=chosenDate()?availableTimes():allowedTimes;
+  for(const option of [...timeSelect.querySelectorAll('option')])if(option.value)option.remove();
+  for(const value of allowedTimes.filter(t=>available.includes(t))){const option=document.createElement('option');option.value=value;option.textContent=value.replace(':','.')+' Uhr';timeSelect.appendChild(option);}
+  timeSelect.value=available.includes(previous)?previous:'';
+  if(previous&&!available.includes(previous))timeSelect.setCustomValidity(timeProblem());else timeSelect.setCustomValidity('');
+  timeHint.textContent=!chosenDate()?'Bitte zuerst ein Datum wählen.':loadedPeople!==partySize()?'Verfügbare Uhrzeiten werden geprüft …':!available.length?'Für diese Personenzahl sind an diesem Datum keine Ankunftszeiten mehr verfügbar. Bitte ein anderes Datum wählen.':previous&&!available.includes(previous)?'Die gewählte Uhrzeit ist nicht mehr verfügbar. Bitte eine andere Uhrzeit wählen.':'Maximal 35 Personen pro Ankunftszeit; bei einer bereits eingetragenen Gruppe ab 25 Personen maximal 45. Voll belegte Zeiten werden ausgeblendet.';
  }
  function gondolaProblem(){
   if(!gondola?.checked)return '';
@@ -87,15 +102,16 @@ function init(){
  function chosenDate(){const a=input.value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);return a?a[3]+'-'+a[2]+'-'+a[1]:'';}
  async function guard(ev){
   const submit=ev.type==='submit'?ev.submitter:ev.target.closest('.wsite-button,button[type=submit],input[type=submit]');if(ev.type!=='submit'&&!submit)return;
-  if(Date.now()<approvedUntil&&permitted(chosenDate())&&!gondolaProblem())return;
+  if(Date.now()<approvedUntil&&permitted(chosenDate())&&!gondolaProblem()&&!timeProblem())return;
   ev.preventDefault();ev.stopImmediatePropagation();
   if(timeSelect&&!allowedTimes.includes(timeSelect.value)){timeSelect.setCustomValidity('Bitte eine Uhrzeit zwischen 17.00 und 21.30 Uhr wählen.');timeSelect.focus();timeSelect.reportValidity();return;}
   if(!await refresh()||!permitted(chosenDate())){input.setCustomValidity('Bitte einen verfügbaren Tag wählen. Heute ist online bis 12.00 Uhr buchbar.');open();return;}
+  updateTimes();if(timeProblem()){timeSelect.setCustomValidity(timeProblem());timeSelect.focus();timeSelect.reportValidity();return;}
   updateGondola();if(gondolaProblem()){gondola.focus();gondola.reportValidity();return;}
   input.setCustomValidity('');approvedUntil=Date.now()+1000;
   if(submit)submit.click();else form.requestSubmit();
  }
- updateGondola();
+ updateGondola();updateTimes();
  form.addEventListener('click',guard,true);form.addEventListener('submit',guard,true);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();

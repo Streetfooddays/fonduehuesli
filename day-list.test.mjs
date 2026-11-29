@@ -22,3 +22,9 @@ test('time edits save once with revision, update service and preserve prior valu
 });
 
 test('waiting and cancelled rows have separate colors and only customer remarks appear',()=>{const options={arrival:()=>'',people:()=>'',table:()=>'',origin:()=>'',locked:()=>false};const row={id:'w',date:'2099-01-01',status:'Warteliste',note:'Interne Rückfrage',data:'{"comment":"Bitte Fenster"}'};const waiting=compactDayTable([row],options);assert.match(waiting,/compact-waitlist/);assert(!waiting.includes('Interne Rückfrage'));assert(waiting.includes('Bitte Fenster'));assert.match(compactDayTable([{...row,status:'Storniert'}],options),/compact-cancelled/);assert.equal(reservationRemarks({...row,data:'{}'}),'');});
+
+test('time fields keep 24-hour text independently of native browser time controls',async()=>{
+ const {parseHTML}=await import('linkedom');const {inlineTimeField}=await import('./public/day-list.mjs');
+ const {document}=parseHTML(inlineTimeField({id:'swiss-time',date:'2026-12-01',time:'18:15',data:'{}'}));
+ const input=document.querySelector('input');assert.equal(input.type,'text');assert.equal(input.value,'18:15');assert.equal(input.lang,'de-CH');assert.equal(input.getAttribute('maxlength'),'5');assert(input.hasAttribute('data-time-inline'));assert(input.hasAttribute('data-swiss-time'));
+});

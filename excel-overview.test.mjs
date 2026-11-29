@@ -33,3 +33,9 @@ test('current request highlight moves between rows and clears without creating o
 });
 
 test('assigning a regular table clears a previous gondola flag; an unnumbered gondola remains reserved',()=>{const r={id:'g',revision:2,gondola:1,status:'Bestätigt',data:'{"last":"Muster","first":"Anna","gondola":"Ja"}'};assert.equal(sheetPayload(r,{...values,tableNo:'1'},'unused').gondola,false);assert.equal(sheetPayload(r,{...values,tableNo:''},'unused').gondola,true);});
+
+test('Excel time edits accept internal quarter hours and reject AM/PM or invalid clocks',()=>{
+ const values={date:'2026-12-01',last:'Muster',first:'Anna',people:'2',time:'18:15'};
+ assert.equal(sheetPayload(null,values,'x').time,'18:15');
+ for(const time of ['6:15 PM','25:00','18:75'])assert.throws(()=>sheetPayload(null,{...values,time},'x'),/HH:MM/);
+});

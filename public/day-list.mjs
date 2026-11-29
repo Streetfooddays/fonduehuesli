@@ -1,3 +1,4 @@
+import {swissTimeAttributes,validSwissTime} from './time-input.mjs';
 import {gondolaRowClass} from './gondolas.mjs';
 import {escapeHTML as e,guest} from './core.mjs';
 
@@ -7,7 +8,7 @@ export function reservationRemarks(r){
 }
 export function inlineTimeField(r,locked=false){
  const d=guest(r),name=[d.last,d.first].filter(Boolean).join(' ')||'Reservation';
- return `<input class="time-inline no-print" type="time" step="60" data-time-inline="${e(r.id)}" aria-label="Zeit für ${e(name)} am ${e(r.date)}" value="${e(r.time||'')}" ${locked?'disabled':''}><small class="time-inline-feedback no-print" role="status"></small><span class="time-inline-print">${e(r.time||'offen')}</span>`;
+ return `<input class="time-inline no-print" ${swissTimeAttributes} data-time-inline="${e(r.id)}" aria-label="Zeit für ${e(name)} am ${e(r.date)}" value="${e(r.time||'')}" ${locked?'disabled':''}><small class="time-inline-feedback no-print" role="status"></small><span class="time-inline-print">${e(r.time||'offen')}</span>`;
 }
 export function compactDayTable(list,{arrival,people,table,origin,locked,canDelete=()=>true}){
  return `<div class="toolbar day-entry-toolbar no-print"><button type="button" id="day-add-reservation" aria-label="Gäste ohne Reservation für diesen Tag eintragen">+ Gäste ohne Reservation</button></div><div class="sheet compact-day-sheet"><div class="table-scroll"><table class="compact-day-table"><colgroup><col class="col-arrival"><col class="col-last"><col class="col-first"><col class="col-people"><col class="col-time"><col class="col-table"><col class="col-phone"><col class="col-remarks"><col class="col-actions"></colgroup><thead><tr><th aria-label="Angekommen" title="Gast angekommen">✓</th><th>Nachname</th><th>Vorname</th><th>Pers.</th><th>Zeit</th><th>Tisch</th><th>Telefon</th><th>Bemerkungen</th><th class="no-print" aria-label="Aktionen"></th></tr></thead><tbody>${list.map(r=>{
@@ -21,7 +22,7 @@ export function bindInlineTimes(root,{find,save,saved}){
   input.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();input.blur();}else if(ev.key==='Escape'){ev.preventDefault();input.value=previous;feedback.textContent='';input.removeAttribute('aria-invalid');input.blur();}};
   input.onblur=async()=>{
    const value=input.value;if(busy||value===previous)return;
-   if(input.validity?.badInput||(value!==''&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))){input.setAttribute('aria-invalid','true');feedback.textContent='Uhrzeit prüfen.';return;}
+   if(input.validity?.badInput||!validSwissTime(value)){input.setAttribute('aria-invalid','true');feedback.textContent='Uhrzeit prüfen.';return;}
    const booking=find(input.dataset.timeInline);if(!booking)return;
    busy=true;input.readOnly=true;input.setAttribute('aria-busy','true');feedback.textContent='Wird gespeichert …';
    try{

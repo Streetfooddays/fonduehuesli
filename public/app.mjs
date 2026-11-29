@@ -1,3 +1,4 @@
+import {swissTimeAttributes} from './time-input.mjs';
 import {renderOffersWorkspace} from './offers-workspace.mjs';
 import {reservationIsPast,requestIsPast,deliveryIsPast} from './past-reservations.mjs';
 import {renderCalendarAdmin} from './reservation-calendar.mjs';
@@ -66,7 +67,7 @@ async function req(path,{method='GET',body,auth=true,retry=true,timeoutMs=20000}
 
 }
 async function rpc(name,body={}){return req('/rest/v1/rpc/'+name,{method:'POST',body});}
-function field(name,label,value='',type='text',attrs=''){return `<label>${label}<input name="${name}" type="${type}" value="${e(value)}" ${attrs}></label>`;}
+function field(name,label,value='',type='text',attrs=''){return `<label>${label}<input name="${name}" ${type==='time'?swissTimeAttributes:`type="${type}"`} value="${e(value)}" ${attrs}></label>`;}
 function renderAuth(mode='login',message=''){
  closeSourceVoucher?.();closeSourceVoucher=null;
  disposeVouchers?.();disposeVouchers=null;

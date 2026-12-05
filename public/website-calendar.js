@@ -1,9 +1,15 @@
 // Embedded on fonduehuesli.ch; this endpoint exposes availability only, never guests.
 (function(){'use strict';
-function init(){
- const input=document.getElementById('input-618423413317317508');
+function findControl(form,label){
+ const field=[...form.querySelectorAll('.wsite-form-field')].find(el=>label.test(el.querySelector('label')?.textContent?.trim()||''));
+ return field?.querySelector('input:not([type="hidden"]),select')||null;
+}
+function init(){document.querySelectorAll('form').forEach(initForm);}
+function initForm(form,index){
+ const input=form.querySelector('[id="input-618423413317317508"]')||findControl(form,/^Datum\b/i);
  if(!input||input.dataset.fhCalendar)return;
- const form=input.closest('form');if(!form)return;input.dataset.fhCalendar='half-hour-20261129';
+ input.dataset.fhCalendar='all-forms-20261205';
+ const widgetId=value=>value+(index?'-'+index:'');
  const endpoint='https://lfngszulhqncyqkxlcbs.supabase.co/rest/v1/rpc/reservation_calendar_arrivals';
  const key='sb_publishable_u_9eWGABqMzXDZ6bvjRSBQ_8YH176Fw';
  const pad=n=>String(n).padStart(2,'0');
@@ -11,20 +17,21 @@ function init(){
  function permitted(iso){const n=swissNow();return !!availability[iso]?.bookable&&(iso>n.date||iso===n.date&&n.hour<12);}
  let availability={},loading=null,error='',selected='',month=0,approvedUntil=0,loadedPeople=0;
  const minMonth=2026*12+10,maxMonth=2027*12+1;
- const dialog=document.createElement('dialog');dialog.id='fh-date-dialog';dialog.setAttribute('aria-labelledby','fh-date-title');
+ const dialog=document.createElement('dialog');dialog.id=widgetId('fh-date-dialog');dialog.className='fh-date-dialog';dialog.setAttribute('aria-labelledby',widgetId('fh-date-title'));
  dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht</p><button type="button" class="fh-close">Schliessen</button>';
+ dialog.innerHTML=dialog.innerHTML.replace(/id="(fh-[^"]+)"/g,(_,value)=>`id="${widgetId(value)}"`);
  document.body.appendChild(dialog);
- const style=document.createElement('style');style.textContent='#fh-date-dialog .fh-day.fh-orange{background:#ffe0a3;color:#674100;border-color:#d6a04c}#fh-date-dialog .fh-day.fh-red:disabled{background:#f5c8c5;color:#811d17;border-color:#ca8c86;opacity:1}#fh-date-dialog .fh-day.fh-orange:hover:enabled{background:#ffd382}#fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}#fh-calendar-status{font:14px/1.4 Arial,sans-serif}#fh-calendar-retry{width:100%;border:1px solid #c4ad8b;background:#f4eee5;color:#30271f}';document.head.appendChild(style);
+ const style=document.createElement('style');style.textContent='.fh-date-dialog .fh-day.fh-orange{background:#ffe0a3;color:#674100;border-color:#d6a04c}.fh-date-dialog .fh-day.fh-red:disabled{background:#f5c8c5;color:#811d17;border-color:#ca8c86;opacity:1}.fh-date-dialog .fh-day.fh-orange:hover:enabled{background:#ffd382}.fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}#fh-calendar-status{font:14px/1.4 Arial,sans-serif}#fh-calendar-retry{width:100%;border:1px solid #c4ad8b;background:#f4eee5;color:#30271f}';document.head.appendChild(style);
  const trigger=document.createElement('button');trigger.type='button';trigger.className='fh-date-trigger';trigger.textContent='Datum im Kalender wählen';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls',dialog.id);input.after(trigger);
- const help=document.createElement('small');help.id='fh-date-help';help.textContent='🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht';trigger.after(help);
+ const help=document.createElement('small');help.id=widgetId('fh-date-help');help.textContent='🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht';trigger.after(help);
  input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.setAttribute('aria-describedby',help.id);input.autocomplete='off';
  // Update the old same-day notice without altering the original Weebly form fields.
  const walker=document.createTreeWalker(form,4);let node;while((node=walker.nextNode())){if(node.textContent.includes('Für den gleichen Tag bitte anrufen'))node.textContent=node.textContent.replace(/Für den gleichen Tag bitte anrufen ab 13\.00 Uhr auf 079 484 46 84/,'Für heute online bis 12.00 Uhr reservieren. Danach bitte ab 13.00 Uhr anrufen: 079 484 46 84');}
  function close(){dialog.close();input.focus();}
  function render(){
-  const y=Math.floor(month/12),m=month%12,grid=dialog.querySelector('#fh-calendar-grid');grid.replaceChildren();
-  dialog.querySelector('#fh-month-title').textContent=new Intl.DateTimeFormat('de-CH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(y,m,1)));
-  dialog.querySelector('#fh-prev').disabled=month<=minMonth;dialog.querySelector('#fh-next').disabled=month>=maxMonth;
+  const y=Math.floor(month/12),m=month%12,grid=dialog.querySelector('#'+widgetId('fh-calendar-grid'));grid.replaceChildren();
+  dialog.querySelector('#'+widgetId('fh-month-title')).textContent=new Intl.DateTimeFormat('de-CH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(y,m,1)));
+  dialog.querySelector('#'+widgetId('fh-prev')).disabled=month<=minMonth;dialog.querySelector('#'+widgetId('fh-next')).disabled=month>=maxMonth;
   for(const s of ['Mo','Di','Mi','Do','Fr','Sa','So']){const h=document.createElement('span');h.className='fh-weekday';h.textContent=s;grid.appendChild(h);}
   for(let i=0;i<(new Date(Date.UTC(y,m,1)).getUTCDay()+6)%7;i++){const h=document.createElement('span');h.setAttribute('aria-hidden','true');grid.appendChild(h);}
   for(let d=1;d<=new Date(Date.UTC(y,m+1,0)).getUTCDate();d++){
@@ -34,8 +41,8 @@ function init(){
    b.setAttribute('aria-pressed',String(selected===iso));b.setAttribute('aria-label',new Intl.DateTimeFormat('de-CH',{dateStyle:'full',timeZone:'UTC'}).format(new Date(iso+'T12:00:00Z'))+' – '+(loading?'wird geprüft':label)+(b.disabled?' – nicht online buchbar':''));
    b.onclick=async()=>{if(!await refresh()||!permitted(iso)){render();return;}selected=iso;const a=iso.split('-');input.value=a[2]+'.'+a[1]+'.'+a[0];input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();};grid.appendChild(b);
   }
-  dialog.querySelector('#fh-calendar-status').textContent=loading?'Verfügbarkeit wird geladen …':error||'Mit dem Reservationsbuch verbunden.';
-  dialog.querySelector('#fh-calendar-retry').hidden=!error;
+  dialog.querySelector('#'+widgetId('fh-calendar-status')).textContent=loading?'Verfügbarkeit wird geladen …':error||'Mit dem Reservationsbuch verbunden.';
+  dialog.querySelector('#'+widgetId('fh-calendar-retry')).hidden=!error;
  }
  function refresh(){
   if(loading)return loading.then(ok=>loadedPeople===partySize()?ok:refresh());
@@ -48,29 +55,30 @@ function init(){
  }
  function open(){if(dialog.open)return;const a=(selected||swissNow().date).split('-');month=Math.min(maxMonth,Math.max(minMonth,Number(a[0])*12+Number(a[1])-1));render();dialog.showModal();refresh();dialog.querySelector('.fh-close').focus();}
  trigger.onclick=open;input.onclick=open;input.onkeydown=ev=>{if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();open();}};
- dialog.querySelector('#fh-prev').onclick=()=>{if(month>minMonth){month--;render();}};dialog.querySelector('#fh-next').onclick=()=>{if(month<maxMonth){month++;render();}};
- dialog.querySelector('.fh-close').onclick=close;dialog.querySelector('#fh-calendar-retry').onclick=refresh;
+ dialog.querySelector('#'+widgetId('fh-prev')).onclick=()=>{if(month>minMonth){month--;render();}};dialog.querySelector('#'+widgetId('fh-next')).onclick=()=>{if(month<maxMonth){month++;render();}};
+ dialog.querySelector('.fh-close').onclick=close;dialog.querySelector('#'+widgetId('fh-calendar-retry')).onclick=refresh;
  dialog.addEventListener('cancel',()=>setTimeout(()=>input.focus(),0));
  dialog.addEventListener('click',ev=>{if(ev.target===dialog){const r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)close();}});
  window.addEventListener('focus',()=>{if(dialog.open||chosenDate())refresh();});
  setInterval(()=>{if(dialog.open||chosenDate())refresh();},30000);
- const oldTime=document.getElementById('input-367563345927268218');let timeSelect,allowedTimes=[];
+ const oldTime=form.querySelector('[id="input-367563345927268218"]')||findControl(form,/^Uhrzeit\b/i);let timeSelect,allowedTimes=[];
  if(oldTime){
   timeSelect=document.createElement('select');timeSelect.id=oldTime.id;timeSelect.name=oldTime.name;timeSelect.className=oldTime.className+' wsite-form-select';timeSelect.required=true;timeSelect.setAttribute('aria-required','true');timeSelect.dataset.fhTimeSelect='1';timeSelect.style.cssText='box-sizing:border-box;min-height:44px;max-width:100%;padding:8px 10px;background:#fffdf9;color:#30271f;font-size:16px;';
   const empty=document.createElement('option');empty.value='';empty.textContent='Uhrzeit wählen';empty.disabled=true;empty.selected=true;timeSelect.appendChild(empty);
   for(let n=17*60;n<=21*60+30;n+=30){const v=pad(Math.floor(n/60))+':'+pad(n%60),opt=document.createElement('option');opt.value=v;opt.textContent=v.replace(':','.')+' Uhr';allowedTimes.push(v);timeSelect.appendChild(opt);}
   const value=oldTime.value.trim().replace('.',':');if(allowedTimes.includes(value))timeSelect.value=value;oldTime.replaceWith(timeSelect);timeSelect.onchange=()=>{approvedUntil=0;timeSelect.setCustomValidity('');};
  }
- const gondola=document.getElementById('checkbox-0-_u643396129652693572'),people=document.getElementById('input-847606787351375730');
+ const gondola=form.querySelector('[id="checkbox-0-_u643396129652693572"]'),people=form.querySelector('[id="input-847606787351375730"]')||findControl(form,/^Anzahl (?:Pers\.|Personen)/i);
  let gondolaHint;
  if(gondola){
-  gondolaHint=document.createElement('p');gondolaHint.id='fh-gondola-status';gondolaHint.setAttribute('role','status');gondolaHint.setAttribute('aria-live','polite');gondolaHint.style.cssText='font:16px/1.5 Arial,sans-serif;margin:10px 0;color:#30271f;background:#fff6e7;padding:10px 12px;border-radius:5px;';
+  gondolaHint=document.createElement('p');gondolaHint.id=widgetId('fh-gondola-status');gondolaHint.setAttribute('role','status');gondolaHint.setAttribute('aria-live','polite');gondolaHint.style.cssText='font:16px/1.5 Arial,sans-serif;margin:10px 0;color:#30271f;background:#fff6e7;padding:10px 12px;border-radius:5px;';
   gondola.closest('.wsite-form-field').appendChild(gondolaHint);gondola.setAttribute('aria-describedby',gondolaHint.id);
   gondola.addEventListener('change',()=>{approvedUntil=0;updateGondola();if(chosenDate())refresh();});
-  people?.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();if(chosenDate())refresh();});
-  input.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();});
+
  }
- const timeHint=document.createElement('p');timeHint.id='fh-time-status';timeHint.setAttribute('role','status');timeHint.setAttribute('aria-live','polite');
+ people?.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();if(chosenDate())refresh();});
+ input.addEventListener('change',()=>{approvedUntil=0;updateGondola();updateTimes();});
+ const timeHint=document.createElement('p');timeHint.id=widgetId('fh-time-status');timeHint.setAttribute('role','status');timeHint.setAttribute('aria-live','polite');
  if(timeSelect){timeSelect.after(timeHint);timeSelect.setAttribute('aria-describedby',timeHint.id);}
  function partySize(){const n=Number(String(people?.value||'1').replace(/[^0-9]/g,''));return Number.isInteger(n)&&n>0?n:1;}
  function availableTimes(){const a=availability[chosenDate()];return loadedPeople===partySize()&&Array.isArray(a?.available_times)?a.available_times:[];}

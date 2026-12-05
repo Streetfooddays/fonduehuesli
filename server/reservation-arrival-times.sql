@@ -27,7 +27,7 @@ begin
     count(*) filter(where a.minute=s.minute) as booking_count
    from active a where a.day=c.date and a.minute between s.minute-15 and s.minute+15
   ) o
-   where c.bookable and o.booking_count<6 and coalesce(o.people,0)+p_people<=case when o.largest_group>=25 then 45 else 35 end order by s.arrival)
+   where c.bookable and not exists(select 1 from public.reservation_time_blocks b where b.date=c.date and b.time=s.arrival and b.blocked) and o.booking_count<6 and coalesce(o.people,0)+p_people<=case when o.largest_group>=25 then 45 else 35 end order by s.arrival)
  from public.reservation_calendar_gondolas(p_from,p_to) c order by c.date;
 end;
 $$;

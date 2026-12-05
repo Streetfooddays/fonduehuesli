@@ -114,3 +114,36 @@ test('changing party size reloads times and removes times that no longer fit',as
  x.setTimes(allArrivalTimes.filter(t=>t!=='18:00'));x.people.value='4';x.change(x.people);await tick();
  assert.equal(select.value,'');assert(![...select.querySelectorAll('option')].some(o=>o.value==='18:00'));
 });
+
+test('admin blocks and reopens a single time for a single day; failed saves stay visibly unchanged',async()=>{
+ const {document,window}=parseHTML('<html><body><main></main></body></html>');const before=globalThis.document;globalThis.document=document;
+ try{const root=document.querySelector('main'),calls=[];let reject=false;
+ await renderCalendarAdmin(root,{selected:'',rows:[],onDate(){},notice(){},req:async()=>[],rpc:async(name,{p}={})=>{
+  if(name==='reservation_calendar')return [{date:'2026-12-12',status:'green',is_open:true,bookable:true},{date:'2026-12-13',status:'green',is_open:true,bookable:true}];
+  if(reject)throw Error('conflict');assert.equal(name,'save_calendar_time_block');calls.push(p);return {...p,revision:p.revision+1};
+ }});
+ const b=root.querySelector('[data-calendar-day="2026-12-12"] [data-calendar-time="18:00"]'),other=root.querySelector('[data-calendar-day="2026-12-13"] [data-calendar-time="18:00"]');
+ await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'true');assert.equal(other.getAttribute('aria-pressed'),'false');assert.equal(calls[0].date,'2026-12-12');assert.equal(calls[0].blocked,true);
+ await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'false');assert.equal(calls[1].revision,1);assert.equal(calls[1].blocked,false);
+ reject=true;await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'false');assert(root.textContent.includes('Nicht gespeichert'));assert.equal(b.disabled,false);
+ }finally{globalThis.document=before;}
+});
+
+test('all reservation forms use their own date, time and party controls; newsletter remains untouched',async()=>{
+ const form=(date,time,people)=>`<form><div class="wsite-form-field"><label>Datum *</label><input id="${date}" name="${date}"></div><div class="wsite-form-field"><label>Uhrzeit *</label><input id="${time}" name="${time}"></div><div class="wsite-form-field"><label>Anzahl Personen *</label><input id="${people}" value="13"></div><button type="submit">Absenden</button></form>`;
+ const {document,window}=parseHTML('<html><head></head><body>'+form('input-220770075844677476','input-268632391621804160','input-992735377841237960')+form('input-439723398222586610','input-722666716706240653','input-149494065681303681')+'<form id="newsletter"><label>E-Mail</label><input type="email"></form></body></html>');
+ window.HTMLElement.prototype.showModal=function(){this.open=true;};window.HTMLElement.prototype.close=function(){this.open=false;};window.HTMLElement.prototype.setCustomValidity=function(v){this.validityMessage=v;};
+ Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this.getAttribute('data-value')??this.querySelector('option[selected]')?.value??'';},set(v){this.setAttribute('data-value',v);}});
+ class Clock extends Date{constructor(...a){super(...(a.length?a:['2026-11-21T10:00:00Z']));}}
+ const requests=[];vm.runInNewContext(readFileSync('public/website-calendar.js','utf8'),{document,window,Date:Clock,Intl,Event:window.Event,AbortController,setTimeout,clearTimeout,setInterval:()=>0,fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>[{date:'2026-11-24',status:'green',is_open:true,bookable:true,available_times:['18:00','19:30']},{date:'2026-11-25',status:'red',is_open:true,bookable:false,available_times:[]}]};}});
+ assert.equal(document.querySelectorAll('[data-fh-time-select]').length,2);assert.equal(document.querySelector('#newsletter').querySelectorAll('select,button').length,0);
+ const forms=[...document.querySelectorAll('form')].slice(0,2);
+ for(let i=0;i<2;i++){
+  forms[i].querySelector('.fh-date-trigger').click();await tick();const dialog=document.getElementById(i?'fh-date-dialog-1':'fh-date-dialog');
+  assert.equal(dialog.querySelector('[data-date="2026-11-25"]').disabled,true);
+  dialog.querySelector('[data-date="2026-11-24"]').click();await tick();
+  assert.equal(forms[i].querySelector('[data-fh-calendar]').value,'24.11.2026');
+  assert.deepEqual([...forms[i].querySelectorAll('[data-fh-time-select] option')].map(o=>o.value),['','18:00','19:30']);
+ }
+ assert(requests.every(p=>p.p_people===13));assert.equal(document.querySelectorAll('#fh-date-dialog').length,1);
+});

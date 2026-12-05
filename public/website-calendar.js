@@ -21,7 +21,23 @@ function initForm(form,index){
  dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz</p><button type="button" class="fh-close">Schliessen</button>';
  dialog.innerHTML=dialog.innerHTML.replace(/id="(fh-[^"]+)"/g,(_,value)=>`id="${widgetId(value)}"`);
  document.body.appendChild(dialog);
- const style=document.createElement('style');style.textContent='.fh-date-dialog .fh-day.fh-orange{background:#ffe0a3;color:#674100;border-color:#d6a04c}.fh-date-dialog .fh-day.fh-red:disabled{background:#f5c8c5;color:#811d17;border-color:#ca8c86;opacity:1}.fh-date-dialog .fh-day.fh-orange:hover:enabled{background:#ffd382}.fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}#fh-calendar-status{font:14px/1.4 Arial,sans-serif}#fh-calendar-retry{width:100%;border:1px solid #c4ad8b;background:#f4eee5;color:#30271f}';document.head.appendChild(style);
+ const style=document.createElement('style');style.textContent=`
+ .fh-date-dialog{box-sizing:border-box;width:min(430px,calc(100vw - 24px));max-width:430px;max-height:calc(100dvh - 24px);overflow:auto;padding:22px;border:1px solid #b79c76;border-radius:12px;background:#fffdf8;color:#30271f;font:16px/1.45 Arial,sans-serif;box-shadow:0 12px 45px #0005}
+ .fh-date-dialog::backdrop{background:rgba(25,20,15,.48)}.fh-date-dialog h2{font:bold 21px/1.3 Georgia,serif;margin:0 0 18px;color:#30271f}
+ .fh-date-dialog .fh-month-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;font-weight:bold}
+ .fh-date-dialog button{box-sizing:border-box;cursor:pointer;font:inherit;line-height:1.3;border:1px solid #c8b393;border-radius:6px;color:#30271f;background:#f5eee3;min-height:40px;padding:8px}
+ .fh-date-dialog .fh-month-nav button{width:42px;font-size:22px}.fh-date-dialog button:disabled{opacity:.5;cursor:wait}
+ .fh-date-dialog .fh-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:center}
+ .fh-date-dialog .fh-weekday{display:block;text-align:center;font-weight:bold;font-size:13px;padding:4px 0}
+ .fh-date-dialog .fh-day{display:block;width:100%;padding:6px 2px;min-height:40px;text-align:center;font-size:16px;background:#deefd9;color:#234c29;border-color:#a6c49e}
+ .fh-date-dialog .fh-day.fh-orange{background:#ffe0a3;color:#674100;border-color:#d6a04c}.fh-date-dialog .fh-day:hover:enabled{filter:brightness(.95)}
+ .fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}.fh-date-dialog button:focus-visible{outline:3px solid #634c2d;outline-offset:2px}
+ .fh-date-dialog [id^=fh-calendar-status],.fh-date-dialog [id^=fh-calendar-hint]{font:13px/1.5 Arial,sans-serif;margin:16px 0 10px}
+ .fh-date-dialog [id^=fh-calendar-retry],.fh-date-dialog .fh-close{width:100%;margin-top:10px}.fh-date-dialog [hidden]{display:none!important}
+ .fh-date-trigger{display:block;box-sizing:border-box;max-width:100%;margin:8px 0;padding:10px 14px;border:1px solid #b79c76;border-radius:6px;background:#f5eee3;color:#30271f;font:16px/1.4 Arial,sans-serif;cursor:pointer}
+ [id^=fh-date-help]{display:block;font:12px/1.5 Arial,sans-serif;margin-top:6px}
+ @media(max-width:380px){.fh-date-dialog{padding:16px 12px}.fh-date-dialog .fh-days{gap:4px}.fh-date-dialog .fh-day{min-height:36px;font-size:14px}}
+ `;document.head.appendChild(style);
  const trigger=document.createElement('button');trigger.type='button';trigger.className='fh-date-trigger';trigger.textContent='Datum im Kalender wählen';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls',dialog.id);input.after(trigger);
  const help=document.createElement('small');help.id=widgetId('fh-date-help');help.textContent='🟢 genügend Platz · 🟠 wenig Platz';trigger.after(help);
  input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.setAttribute('aria-describedby',help.id);input.autocomplete='off';

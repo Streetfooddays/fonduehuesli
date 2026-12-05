@@ -14,16 +14,16 @@ function initForm(form,index){
  const key='sb_publishable_u_9eWGABqMzXDZ6bvjRSBQ_8YH176Fw';
  const pad=n=>String(n).padStart(2,'0');
  function swissNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {date:p.year+'-'+p.month+'-'+p.day,hour:Number(p.hour)};}
- function permitted(iso){const n=swissNow();return !!availability[iso]?.bookable&&(iso>n.date||iso===n.date&&n.hour<12);}
+ function permitted(iso){const n=swissNow();const a=availability[iso];return !!a?.bookable&&Array.isArray(a.available_times)&&a.available_times.length>0&&(iso>n.date||iso===n.date&&n.hour<12);}
  let availability={},loading=null,error='',selected='',month=0,approvedUntil=0,loadedPeople=0;
  const minMonth=2026*12+10,maxMonth=2027*12+1;
  const dialog=document.createElement('dialog');dialog.id=widgetId('fh-date-dialog');dialog.className='fh-date-dialog';dialog.setAttribute('aria-labelledby',widgetId('fh-date-title'));
- dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht</p><button type="button" class="fh-close">Schliessen</button>';
+ dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz</p><button type="button" class="fh-close">Schliessen</button>';
  dialog.innerHTML=dialog.innerHTML.replace(/id="(fh-[^"]+)"/g,(_,value)=>`id="${widgetId(value)}"`);
  document.body.appendChild(dialog);
  const style=document.createElement('style');style.textContent='.fh-date-dialog .fh-day.fh-orange{background:#ffe0a3;color:#674100;border-color:#d6a04c}.fh-date-dialog .fh-day.fh-red:disabled{background:#f5c8c5;color:#811d17;border-color:#ca8c86;opacity:1}.fh-date-dialog .fh-day.fh-orange:hover:enabled{background:#ffd382}.fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}#fh-calendar-status{font:14px/1.4 Arial,sans-serif}#fh-calendar-retry{width:100%;border:1px solid #c4ad8b;background:#f4eee5;color:#30271f}';document.head.appendChild(style);
  const trigger=document.createElement('button');trigger.type='button';trigger.className='fh-date-trigger';trigger.textContent='Datum im Kalender wählen';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls',dialog.id);input.after(trigger);
- const help=document.createElement('small');help.id=widgetId('fh-date-help');help.textContent='🟢 genügend Platz · 🟠 wenig Platz · 🔴 ausgebucht';trigger.after(help);
+ const help=document.createElement('small');help.id=widgetId('fh-date-help');help.textContent='🟢 genügend Platz · 🟠 wenig Platz';trigger.after(help);
  input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.setAttribute('aria-describedby',help.id);input.autocomplete='off';
  // Update the old same-day notice without altering the original Weebly form fields.
  const walker=document.createTreeWalker(form,4);let node;while((node=walker.nextNode())){if(node.textContent.includes('Für den gleichen Tag bitte anrufen'))node.textContent=node.textContent.replace(/Für den gleichen Tag bitte anrufen ab 13\.00 Uhr auf 079 484 46 84/,'Für heute online bis 12.00 Uhr reservieren. Danach bitte ab 13.00 Uhr anrufen: 079 484 46 84');}
@@ -35,7 +35,9 @@ function initForm(form,index){
   for(const s of ['Mo','Di','Mi','Do','Fr','Sa','So']){const h=document.createElement('span');h.className='fh-weekday';h.textContent=s;grid.appendChild(h);}
   for(let i=0;i<(new Date(Date.UTC(y,m,1)).getUTCDay()+6)%7;i++){const h=document.createElement('span');h.setAttribute('aria-hidden','true');grid.appendChild(h);}
   for(let d=1;d<=new Date(Date.UTC(y,m+1,0)).getUTCDate();d++){
-   const iso=y+'-'+pad(m+1)+'-'+pad(d),a=availability[iso],b=document.createElement('button');
+   const iso=y+'-'+pad(m+1)+'-'+pad(d),a=availability[iso];
+   if(!permitted(iso)){const gap=document.createElement('span');gap.className='fh-unavailable';gap.setAttribute('aria-hidden','true');grid.appendChild(gap);continue;}
+   const b=document.createElement('button');
    b.type='button';b.className='fh-day'+(a?.is_open?' fh-'+a.status:'');b.textContent=d;b.dataset.date=iso;b.disabled=!!loading||!permitted(iso);
    const label=a?.is_open?({green:'verfügbar',orange:'gut belegt',red:'ausgebucht'}[a.status]):'geschlossen';
    b.setAttribute('aria-pressed',String(selected===iso));b.setAttribute('aria-label',new Intl.DateTimeFormat('de-CH',{dateStyle:'full',timeZone:'UTC'}).format(new Date(iso+'T12:00:00Z'))+' – '+(loading?'wird geprüft':label)+(b.disabled?' – nicht online buchbar':''));

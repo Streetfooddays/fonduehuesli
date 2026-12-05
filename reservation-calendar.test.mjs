@@ -28,17 +28,16 @@ function widget(){
  window.HTMLElement.prototype.showModal=function(){this.open=true;};window.HTMLElement.prototype.close=function(){this.open=false;};window.HTMLElement.prototype.setCustomValidity=function(v){this.validityMessage=v;};
  let now='2026-11-21T10:00:00Z',fail=false,api=[{date:'2026-11-21',status:'green',is_open:true,bookable:true},{date:'2026-11-22',status:'green',is_open:false,bookable:false},{date:'2026-11-24',status:'orange',is_open:true,bookable:true},{date:'2026-11-25',status:'red',is_open:true,bookable:false}];
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return new Date(now).getTime();}}
- vm.runInNewContext(readFileSync('public/website-calendar.js','utf8'),{document,window,Date:Clock,Intl,Event:window.Event,AbortController,setTimeout,clearTimeout,setInterval:()=>0,fetch:async()=>{if(fail)throw Error('offline');return {ok:true,json:async()=>api.map(a=>({...a,available_times:allArrivalTimes}))};}});
+ vm.runInNewContext(readFileSync('public/website-calendar.js','utf8'),{document,window,Date:Clock,Intl,Event:window.Event,AbortController,setTimeout,clearTimeout,setInterval:()=>0,fetch:async()=>{if(fail)throw Error('offline');return {ok:true,json:async()=>api.map(a=>({available_times:allArrivalTimes,...a}))};}});
  return {document,setTime:v=>now=v,setAPI:v=>api=v,setFail:v=>fail=v};
 }
 test('website shows live colors, closed days and 10 half-hour arrival options',async()=>{
  const {document}=widget();document.querySelector('.fh-date-trigger').click();await tick();
  assert.equal(document.querySelector('[data-date="2026-11-21"]').disabled,false);
- assert.equal(document.querySelector('[data-date="2026-11-22"]').disabled,true);
+ assert.equal(document.querySelector('[data-date="2026-11-22"]'),null);
  assert(document.querySelector('[data-date="2026-11-24"]').classList.contains('fh-orange'));
  assert.equal(document.querySelector('[data-date="2026-11-24"]').disabled,false);
- assert(document.querySelector('[data-date="2026-11-25"]').classList.contains('fh-red'));
- assert.equal(document.querySelector('[data-date="2026-11-25"]').disabled,true);
+ assert.equal(document.querySelector('[data-date="2026-11-25"]'),null);
  const opts=[...document.querySelectorAll('[data-fh-time-select] option')].slice(1).map(o=>o.value);assert.equal(opts.length,10);assert.equal(opts[0],'17:00');assert.equal(opts.at(-1),'21:30');
  assert(document.querySelector('form p').textContent.includes('online bis 12.00 Uhr'));
 });
@@ -49,7 +48,7 @@ test('selection rechecks the book and refuses a date newly set red',async()=>{
 });
 test('today becomes unavailable at noon even with a previously green response',async()=>{
  const x=widget();x.document.querySelector('.fh-date-trigger').click();await tick();x.setTime('2026-11-21T11:00:00Z');x.document.querySelector('[data-date="2026-11-21"]').click();await tick();
- assert.equal(x.document.querySelector('#input-618423413317317508').value,'');assert.equal(x.document.querySelector('[data-date="2026-11-21"]').disabled,true);
+ assert.equal(x.document.querySelector('#input-618423413317317508').value,'');assert.equal(x.document.querySelector('[data-date="2026-11-21"]'),null);
 });
 test('network errors fail closed and present a retry button',async()=>{
  const x=widget();x.setFail(true);x.document.querySelector('.fh-date-trigger').click();await tick();
@@ -143,10 +142,16 @@ test('all reservation forms use their own date, time and party controls; newslet
  const forms=[...document.querySelectorAll('form')].slice(0,2);
  for(let i=0;i<2;i++){
   forms[i].querySelector('.fh-date-trigger').click();await tick();const dialog=document.getElementById(i?'fh-date-dialog-1':'fh-date-dialog');
-  assert.equal(dialog.querySelector('[data-date="2026-11-25"]').disabled,true);
+  assert.equal(dialog.querySelector('[data-date="2026-11-25"]'),null);
   dialog.querySelector('[data-date="2026-11-24"]').click();await tick();
   assert.equal(forms[i].querySelector('[data-fh-calendar]').value,'24.11.2026');
   assert.deepEqual([...forms[i].querySelectorAll('[data-fh-time-select] option')].map(o=>o.value),['','18:00','19:30']);
  }
  assert(requests.every(p=>p.p_people===13));assert.equal(document.querySelectorAll('#fh-date-dialog').length,1);
+});
+
+test('a day with no remaining arrival times is hidden even if its day color is green',async()=>{
+ const x=widget();x.setAPI([{date:'2026-11-24',status:'green',is_open:true,bookable:true,available_times:[]}]);x.document.querySelector('.fh-date-trigger').click();await tick();
+ assert.equal(x.document.querySelector('[data-date="2026-11-24"]'),null);
+ assert(x.document.querySelectorAll('.fh-unavailable').length>0);
 });

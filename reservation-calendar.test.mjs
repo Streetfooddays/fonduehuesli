@@ -122,8 +122,11 @@ test('admin blocks and reopens a single time for a single day; failed saves stay
   if(name==='reservation_calendar')return [{date:'2026-12-12',status:'green',is_open:true,bookable:true},{date:'2026-12-13',status:'green',is_open:true,bookable:true}];
   if(reject)throw Error('conflict');assert.equal(name,'save_calendar_time_block');calls.push(p);return {...p,revision:p.revision+1};
  }});
- const b=root.querySelector('[data-calendar-day="2026-12-12"] [data-calendar-time="18:00"]'),other=root.querySelector('[data-calendar-day="2026-12-13"] [data-calendar-time="18:00"]');
- await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'true');assert.equal(other.getAttribute('aria-pressed'),'false');assert.equal(calls[0].date,'2026-12-12');assert.equal(calls[0].blocked,true);
+ let b=root.querySelector('[data-calendar-time-editor] [data-calendar-time="18:00"]');
+ assert.equal(root.querySelectorAll('[data-calendar-time]').length,10);assert.equal(root.querySelectorAll('td [data-calendar-time]').length,0);
+ await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'true');assert.equal(calls[0].date,'2026-12-12');assert.equal(calls[0].blocked,true);
+ root.querySelector('[data-calendar-edit-times="2026-12-13"]').onclick();assert.equal(root.querySelector('[data-calendar-time="18:00"]').getAttribute('aria-pressed'),'false');assert(root.querySelector('#calendar-time-title').textContent.includes('13. Dezember'));
+ root.querySelector('[data-calendar-edit-times="2026-12-12"]').onclick();b=root.querySelector('[data-calendar-time="18:00"]');assert.equal(b.getAttribute('aria-pressed'),'true');
  await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'false');assert.equal(calls[1].revision,1);assert.equal(calls[1].blocked,false);
  reject=true;await b.onclick();assert.equal(b.getAttribute('aria-pressed'),'false');assert(root.textContent.includes('Nicht gespeichert'));assert.equal(b.disabled,false);
  }finally{globalThis.document=before;}

@@ -155,3 +155,17 @@ test('a day with no remaining arrival times is hidden even if its day color is g
  assert.equal(x.document.querySelector('[data-date="2026-11-24"]'),null);
  assert(x.document.querySelectorAll('.fh-unavailable').length>0);
 });
+
+
+test('31 December opens the exclusive New Year menu and other dates do not',async()=>{
+ const x=widget(),d=x.document;
+ x.setAPI([{date:'2026-12-30',status:'green',is_open:true,bookable:true},{date:'2026-12-31',status:'green',is_open:true,bookable:true}]);
+ d.querySelector('[data-fh-calendar]').click();await tick();d.querySelector('#fh-next').click();
+ d.querySelector('[data-date="2026-12-30"]').click();await tick();
+ const menu=d.querySelector('#fh-new-year-dialog');assert(!menu.open);
+ d.querySelector('[data-fh-calendar]').click();await tick();d.querySelector('[data-date="2026-12-31"]').click();await tick();
+ assert.equal(d.querySelector('[data-fh-calendar]').value,'31.12.2026');assert(!d.querySelector('#fh-date-dialog').open);assert(menu.open);
+ assert(menu.textContent.includes('ausschliesslich das Silvestermenü'));for(const dish of ['Apéro','Amuse Bouche','Nüsslisalat','Fondue à Discrétion','Dessert-Trio Surprise'])assert(menu.textContent.includes(dish));
+ assert.equal(menu.getAttribute('aria-labelledby'),'fh-new-year-title');menu.querySelector('.fh-close').click();assert(!menu.open);
+ d.querySelector('[data-fh-calendar]').click();await tick();x.setAPI([{date:'2026-12-31',status:'red',is_open:true,bookable:false}]);d.querySelector('[data-date="2026-12-31"]').click();await tick();assert(!menu.open);assert(d.querySelector('#fh-date-dialog').open);
+});

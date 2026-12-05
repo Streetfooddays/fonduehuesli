@@ -21,6 +21,13 @@ function initForm(form,index){
  dialog.innerHTML='<h2 id="fh-date-title">Reservationsdatum wählen</h2><div class="fh-month-nav"><button type="button" id="fh-prev" aria-label="Vorheriger Monat">‹</button><span id="fh-month-title" aria-live="polite"></span><button type="button" id="fh-next" aria-label="Nächster Monat">›</button></div><div id="fh-calendar-grid" class="fh-days"></div><p id="fh-calendar-status" role="status" aria-live="polite"></p><button type="button" id="fh-calendar-retry" hidden>Verfügbarkeit erneut laden</button><p id="fh-calendar-hint">🟢 genügend Platz · 🟠 wenig Platz</p><button type="button" class="fh-close">Schliessen</button>';
  dialog.innerHTML=dialog.innerHTML.replace(/id="(fh-[^"]+)"/g,(_,value)=>`id="${widgetId(value)}"`);
  document.body.appendChild(dialog);
+ const newYearDialog=document.createElement('dialog');newYearDialog.id=widgetId('fh-new-year-dialog');newYearDialog.className='fh-date-dialog fh-new-year-dialog';newYearDialog.setAttribute('aria-labelledby',widgetId('fh-new-year-title'));
+ newYearDialog.innerHTML='<h2 id="'+widgetId('fh-new-year-title')+'">Silvestermenü · 31. Dezember</h2><p class="fh-menu-notice">Am 31. Dezember servieren wir ausschliesslich das Silvestermenü.</p><dl class="fh-menu-courses"><dt>Apéro</dt><dd>1 Glas Weisswein, Prosecco, Rimuss oder Glühwein</dd><dt>Amuse Bouche</dt><dt>Vorspeise</dt><dd>Nüsslisalat mit Ei, Speck und Croûtons<br>oder Chürbiscrèmesuppe</dd><dt>Fondue à Discrétion</dt><dd>Mit hellem und dunklem Brot sowie Kartoffeln<br>Hausmischung · Bergkäse · Chili · Bier · Chrüter · Züri Weissgold · Trüffel (Aufpreis CHF 3.–)</dd><dt>Dessert</dt><dd>Dessert-Trio Surprise</dd></dl><button type="button" class="fh-close">Verstanden</button>';
+ document.body.appendChild(newYearDialog);
+ function closeNewYear(){newYearDialog.close();input.focus();}
+ newYearDialog.querySelector('.fh-close').onclick=closeNewYear;
+ newYearDialog.addEventListener('cancel',()=>setTimeout(()=>input.focus(),0));
+ newYearDialog.addEventListener('click',ev=>{if(ev.target===newYearDialog){const r=newYearDialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)closeNewYear();}});
  const style=document.createElement('style');style.textContent=`
  .fh-date-dialog{box-sizing:border-box;width:min(430px,calc(100vw - 24px));max-width:430px;max-height:calc(100dvh - 24px);overflow:auto;padding:22px;border:1px solid #b79c76;border-radius:12px;background:#fffdf8;color:#30271f;font:16px/1.45 Arial,sans-serif;box-shadow:0 12px 45px #0005}
  .fh-date-dialog::backdrop{background:rgba(25,20,15,.48)}.fh-date-dialog h2{font:bold 21px/1.3 Georgia,serif;margin:0 0 18px;color:#30271f}
@@ -34,6 +41,7 @@ function initForm(form,index){
  .fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}.fh-date-dialog button:focus-visible{outline:3px solid #634c2d;outline-offset:2px}
  .fh-date-dialog [id^=fh-calendar-status],.fh-date-dialog [id^=fh-calendar-hint]{font:13px/1.5 Arial,sans-serif;margin:16px 0 10px}
  .fh-date-dialog [id^=fh-calendar-retry],.fh-date-dialog .fh-close{width:100%;margin-top:10px}.fh-date-dialog [hidden]{display:none!important}
+ .fh-date-dialog.fh-new-year-dialog{width:min(580px,calc(100vw - 24px));max-width:580px}.fh-new-year-dialog .fh-menu-notice{padding:12px;border-left:4px solid #915f38;background:#f5eee3;font-weight:bold}.fh-new-year-dialog .fh-menu-courses{margin:18px 0;text-align:center}.fh-new-year-dialog dt{font:bold 19px/1.4 Georgia,serif;margin-top:18px;color:#754a2b}.fh-new-year-dialog dd{margin:6px 0 0;line-height:1.55}.fh-new-year-dialog .fh-close{position:sticky;bottom:0;background:#754a2b;color:white}
  @media(max-width:380px){.fh-date-dialog{padding:16px 12px}.fh-date-dialog .fh-days{gap:4px}.fh-date-dialog .fh-day{min-height:36px;font-size:14px}}
  `;document.head.appendChild(style);
  input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.autocomplete='off';
@@ -53,7 +61,7 @@ function initForm(form,index){
    b.type='button';b.className='fh-day'+(a?.is_open?' fh-'+a.status:'');b.textContent=d;b.dataset.date=iso;b.disabled=!!loading||!permitted(iso);
    const label=a?.is_open?({green:'verfügbar',orange:'gut belegt',red:'ausgebucht'}[a.status]):'geschlossen';
    b.setAttribute('aria-pressed',String(selected===iso));b.setAttribute('aria-label',new Intl.DateTimeFormat('de-CH',{dateStyle:'full',timeZone:'UTC'}).format(new Date(iso+'T12:00:00Z'))+' – '+(loading?'wird geprüft':label)+(b.disabled?' – nicht online buchbar':''));
-   b.onclick=async()=>{if(!await refresh()||!permitted(iso)){render();return;}selected=iso;const a=iso.split('-');input.value=a[2]+'.'+a[1]+'.'+a[0];input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();};grid.appendChild(b);
+   b.onclick=async()=>{if(!await refresh()||!permitted(iso)){render();return;}selected=iso;const a=iso.split('-');input.value=a[2]+'.'+a[1]+'.'+a[0];input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();if(iso.endsWith('-12-31')){newYearDialog.showModal();newYearDialog.scrollTop=0;newYearDialog.querySelector('.fh-close').focus({preventScroll:true});}};grid.appendChild(b);
   }
   dialog.querySelector('#'+widgetId('fh-calendar-status')).textContent=loading?'Verfügbarkeit wird geladen …':error||'Mit dem Reservationsbuch verbunden.';
   dialog.querySelector('#'+widgetId('fh-calendar-retry')).hidden=!error;

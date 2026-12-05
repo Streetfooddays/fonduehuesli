@@ -34,13 +34,9 @@ function initForm(form,index){
  .fh-date-dialog .fh-day[aria-pressed=true]{outline:3px solid #634c2d;outline-offset:-3px}.fh-date-dialog button:focus-visible{outline:3px solid #634c2d;outline-offset:2px}
  .fh-date-dialog [id^=fh-calendar-status],.fh-date-dialog [id^=fh-calendar-hint]{font:13px/1.5 Arial,sans-serif;margin:16px 0 10px}
  .fh-date-dialog [id^=fh-calendar-retry],.fh-date-dialog .fh-close{width:100%;margin-top:10px}.fh-date-dialog [hidden]{display:none!important}
- .fh-date-trigger{display:block;box-sizing:border-box;max-width:100%;margin:8px 0;padding:10px 14px;border:1px solid #b79c76;border-radius:6px;background:#f5eee3;color:#30271f;font:16px/1.4 Arial,sans-serif;cursor:pointer}
- [id^=fh-date-help]{display:block;font:12px/1.5 Arial,sans-serif;margin-top:6px}
  @media(max-width:380px){.fh-date-dialog{padding:16px 12px}.fh-date-dialog .fh-days{gap:4px}.fh-date-dialog .fh-day{min-height:36px;font-size:14px}}
  `;document.head.appendChild(style);
- const trigger=document.createElement('button');trigger.type='button';trigger.className='fh-date-trigger';trigger.textContent='Datum im Kalender wählen';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls',dialog.id);input.after(trigger);
- const help=document.createElement('small');help.id=widgetId('fh-date-help');help.textContent='🟢 genügend Platz · 🟠 wenig Platz';trigger.after(help);
- input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.setAttribute('aria-describedby',help.id);input.autocomplete='off';
+ input.readOnly=true;input.placeholder='TT.MM.JJJJ';input.setAttribute('aria-haspopup','dialog');input.setAttribute('aria-controls',dialog.id);input.autocomplete='off';
  // Update the old same-day notice without altering the original Weebly form fields.
  const walker=document.createTreeWalker(form,4);let node;while((node=walker.nextNode())){if(node.textContent.includes('Für den gleichen Tag bitte anrufen'))node.textContent=node.textContent.replace(/Für den gleichen Tag bitte anrufen ab 13\.00 Uhr auf 079 484 46 84/,'Für heute online bis 12.00 Uhr reservieren. Danach bitte ab 13.00 Uhr anrufen: 079 484 46 84');}
  function close(){dialog.close();input.focus();}
@@ -72,7 +68,7 @@ function initForm(form,index){
   })();if(dialog.open)render();return loading;
  }
  function open(){if(dialog.open)return;const a=(selected||swissNow().date).split('-');month=Math.min(maxMonth,Math.max(minMonth,Number(a[0])*12+Number(a[1])-1));render();dialog.showModal();refresh();dialog.querySelector('.fh-close').focus();}
- trigger.onclick=open;input.onclick=open;input.onkeydown=ev=>{if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();open();}};
+ input.onclick=open;input.onkeydown=ev=>{if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();open();}};
  dialog.querySelector('#'+widgetId('fh-prev')).onclick=()=>{if(month>minMonth){month--;render();}};dialog.querySelector('#'+widgetId('fh-next')).onclick=()=>{if(month<maxMonth){month++;render();}};
  dialog.querySelector('.fh-close').onclick=close;dialog.querySelector('#'+widgetId('fh-calendar-retry')).onclick=refresh;
  dialog.addEventListener('cancel',()=>setTimeout(()=>input.focus(),0));

@@ -32,7 +32,7 @@ function widget(){
  return {document,setTime:v=>now=v,setAPI:v=>api=v,setFail:v=>fail=v};
 }
 test('website shows live colors, closed days and 10 half-hour arrival options',async()=>{
- const {document}=widget();document.querySelector('.fh-date-trigger').click();await tick();
+ const {document}=widget();document.querySelector('[data-fh-calendar]').click();await tick();
  assert.equal(document.querySelector('[data-date="2026-11-21"]').disabled,false);
  assert.equal(document.querySelector('[data-date="2026-11-22"]'),null);
  assert(document.querySelector('[data-date="2026-11-24"]').classList.contains('fh-orange'));
@@ -42,16 +42,16 @@ test('website shows live colors, closed days and 10 half-hour arrival options',a
  assert(document.querySelector('form p').textContent.includes('online bis 12.00 Uhr'));
 });
 test('selection rechecks the book and refuses a date newly set red',async()=>{
- const x=widget();x.document.querySelector('.fh-date-trigger').click();await tick();
+ const x=widget();x.document.querySelector('[data-fh-calendar]').click();await tick();
  x.setAPI([{date:'2026-11-24',status:'red',is_open:true,bookable:false}]);x.document.querySelector('[data-date="2026-11-24"]').click();await tick();
  assert.equal(x.document.querySelector('#input-618423413317317508').value,'');assert(x.document.querySelector('#fh-date-dialog').open);
 });
 test('today becomes unavailable at noon even with a previously green response',async()=>{
- const x=widget();x.document.querySelector('.fh-date-trigger').click();await tick();x.setTime('2026-11-21T11:00:00Z');x.document.querySelector('[data-date="2026-11-21"]').click();await tick();
+ const x=widget();x.document.querySelector('[data-fh-calendar]').click();await tick();x.setTime('2026-11-21T11:00:00Z');x.document.querySelector('[data-date="2026-11-21"]').click();await tick();
  assert.equal(x.document.querySelector('#input-618423413317317508').value,'');assert.equal(x.document.querySelector('[data-date="2026-11-21"]'),null);
 });
 test('network errors fail closed and present a retry button',async()=>{
- const x=widget();x.setFail(true);x.document.querySelector('.fh-date-trigger').click();await tick();
+ const x=widget();x.setFail(true);x.document.querySelector('[data-fh-calendar]').click();await tick();
  assert([...x.document.querySelectorAll('.fh-day')].every(b=>b.disabled));assert.equal(x.document.querySelector('#fh-calendar-retry').hidden,false);
 });
 test('admin saves all manual choices with revision and keeps failed changes visibly unsaved',async()=>{
@@ -80,7 +80,7 @@ function gondolaWidget(){
  document.querySelector('form').addEventListener('click',ev=>{if(ev.target.closest('button[type=submit]'))submitted++;});
  return {document,people,gondola:document.getElementById('checkbox-0-_u643396129652693572'),hint:document.querySelector('#fh-gondola-status'),change:el=>el.dispatchEvent(new window.Event('change',{bubbles:true})),setAvailable:v=>available=v,setFail:v=>fail=v,setTimes:v=>times=v,requests,submitted:()=>submitted};
 }
-async function chooseGondolaDate(x){x.document.querySelector('.fh-date-trigger').click();await tick();x.document.querySelector('[data-date="2026-11-24"]').click();await tick();}
+async function chooseGondolaDate(x){x.document.querySelector('[data-fh-calendar]').click();await tick();x.document.querySelector('[data-date="2026-11-24"]').click();await tick();}
 test('date selection shows sold out gondolas while keeping restaurant reservations available',async()=>{
  const x=gondolaWidget();await chooseGondolaDate(x);
  assert(x.hint.textContent.includes('Für dieses Datum sind alle Gondeln ausgebucht.'));assert(x.requests.every(url=>url.endsWith('/reservation_calendar_arrivals')));
@@ -141,7 +141,7 @@ test('all reservation forms use their own date, time and party controls; newslet
  assert.equal(document.querySelectorAll('[data-fh-time-select]').length,2);assert.equal(document.querySelector('#newsletter').querySelectorAll('select,button').length,0);
  const forms=[...document.querySelectorAll('form')].slice(0,2);
  for(let i=0;i<2;i++){
-  forms[i].querySelector('.fh-date-trigger').click();await tick();const dialog=document.getElementById(i?'fh-date-dialog-1':'fh-date-dialog');
+  forms[i].querySelector('[data-fh-calendar]').click();await tick();const dialog=document.getElementById(i?'fh-date-dialog-1':'fh-date-dialog');
   assert.equal(dialog.querySelector('[data-date="2026-11-25"]'),null);
   dialog.querySelector('[data-date="2026-11-24"]').click();await tick();
   assert.equal(forms[i].querySelector('[data-fh-calendar]').value,'24.11.2026');
@@ -151,7 +151,7 @@ test('all reservation forms use their own date, time and party controls; newslet
 });
 
 test('a day with no remaining arrival times is hidden even if its day color is green',async()=>{
- const x=widget();x.setAPI([{date:'2026-11-24',status:'green',is_open:true,bookable:true,available_times:[]}]);x.document.querySelector('.fh-date-trigger').click();await tick();
+ const x=widget();x.setAPI([{date:'2026-11-24',status:'green',is_open:true,bookable:true,available_times:[]}]);x.document.querySelector('[data-fh-calendar]').click();await tick();
  assert.equal(x.document.querySelector('[data-date="2026-11-24"]'),null);
  assert(x.document.querySelectorAll('.fh-unavailable').length>0);
 });

@@ -8,6 +8,7 @@ const FORM_SUBJECTS = new Set([
 ]);
 const VOTING_URL = 'https://www.blick.ch/community/blick-check-stimme-jetzt-fuer-dein-lieblings-fondue/6b3ve17';
 const VOTING_END = Date.parse('2026-12-19T00:00:00+01:00');
+const RECEIPTS_START = Date.parse('2026-12-07T07:08:18Z');
 // Keep all webhook retries inside Resend's 24-hour idempotency window.
 const MAX_RECEIPT_AGE = 12 * 60 * 60 * 1000;
 
@@ -32,8 +33,11 @@ export function reservationReceipt(mail, parsed, now = Date.now()) {
   if (!/^\s*receive\.forge\.rmta\.net\s*;/i.test(auth) ||
       !/;\s*dmarc=pass\b[^;]*\bheader\.from=weebly\.com(?=[\s;]|$)/i.test(auth)) return null;
 
+  const submitted = Date.parse(mail.headers?.date || '');
   const received = Date.parse(mail.created_at || mail.received_at || '');
-  if (!Number.isFinite(received) || now < received || now - received >= MAX_RECEIPT_AGE) return null;
+  if (!(submitted >= RECEIPTS_START && submitted <= now &&
+        received >= RECEIPTS_START && received <= now &&
+        now - submitted < MAX_RECEIPT_AGE && now - received < MAX_RECEIPT_AGE)) return null;
   const recipient = address(parsed.draft.data?.email);
   const replyTo = mail.headers?.['reply-to'];
   if (!validEmail(recipient) || (replyTo && address(replyTo) !== recipient) ||

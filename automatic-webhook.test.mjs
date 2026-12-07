@@ -26,16 +26,17 @@ test('a signed reply is parsed from the entire thread and never enters automatic
 });
 
 test('verified Weebly reservation receipts are independent of confirmation and use a stable retry key',async()=>{
- const mail={from:'Weebly <no-reply@weebly.com>',subject:'Neue Formulareingabe: Reservierung Fonduehüsli 2026',message_id:'<website-form-1@example.invalid>',created_at:'2026-12-07T09:00:00Z',headers:{'authentication-results':JSON.stringify(['receive.forge.rmta.net; dkim=pass; dmarc=pass header.from=weebly.com','fwd-relay2.stackmail.com; dkim=pass']),'reply-to':'Guest <gast@example.invalid>'}};
+ const mail={from:'Weebly <no-reply@weebly.com>',subject:'Neue Formulareingabe: Reservierung Fonduehüsli 2026',message_id:'<website-form-1@example.invalid>',created_at:'2026-12-07T09:00:00Z',headers:{date:'Mon, 07 Dec 2026 09:00:00 +0000','authentication-results':JSON.stringify(['receive.forge.rmta.net; dkim=pass; dmarc=pass header.from=weebly.com','fwd-relay2.stackmail.com; dkim=pass']),'reply-to':'Guest <gast@example.invalid>'}};
  const parsed={draft:{data:{email:'gast@example.invalid'}},issues:[]};
  const receipt=reservationReceipt(mail,parsed,Date.parse('2026-12-07T09:01:00Z'));
  assert.deepEqual(receipt.to,['gast@example.invalid']);
  assert.match(receipt.text,/Eine Bestätigung senden wir dir innert 24 Stunden zu\./);
  assert.match(receipt.html,/6b3ve17/);
- assert.doesNotMatch(reservationReceipt({...mail,created_at:'2026-12-19T00:01:00+01:00'},parsed,Date.parse('2026-12-19T00:02:00+01:00')).html,/6b3ve17/);
+ assert.doesNotMatch(reservationReceipt({...mail,created_at:'2026-12-19T00:01:00+01:00',headers:{...mail.headers,date:'Sat, 19 Dec 2026 00:01:00 +0100'}},parsed,Date.parse('2026-12-19T00:02:00+01:00')).html,/6b3ve17/);
  for(const substituted of [{subject:'Neue Formulareingabe: Kontaktformular Fonduehuesli'},{from:'no-reply@other.invalid'},{headers:{...mail.headers,'authentication-results':'forged.invalid; dmarc=pass header.from=weebly.com'}},{headers:{...mail.headers,'reply-to':'other@example.invalid'}}]){
   assert.equal(reservationReceipt({...mail,...substituted},parsed,Date.parse('2026-12-07T09:01:00Z')),null);
  }
+ assert.equal(reservationReceipt({...mail,headers:{...mail.headers,date:'Mon, 07 Dec 2026 07:08:17 +0000'}},parsed,Date.parse('2026-12-07T09:01:00Z')),null);
  assert.equal(reservationReceipt(mail,parsed,Date.parse('2026-12-08T09:01:00Z')),null);
  assert.equal(await receiptDeliveryKey(mail,'provider-1'),await receiptDeliveryKey(mail,'provider-2'));
 });

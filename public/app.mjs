@@ -52,7 +52,7 @@ function notice(s){$('#notice').textContent=s;clearTimeout(notice.timer);notice.
 function keep(s){session=s?.access_token?{...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in}:null;if(session)sessionStorage.setItem('fh-session',JSON.stringify(session));else sessionStorage.removeItem('fh-session');}
 let disposeVouchers, closeSourceVoucher;
 function clear(){offerController?.dispose();offerController=null;closeSourceVoucher?.();closeSourceVoucher=null;disposeVouchers?.();disposeVouchers=null;mailBodyCache.clear();mailSearchQuery='';confirmationSearchQuery='';for(const key of Object.keys(excelWorkspaceMemo))delete excelWorkspaceMemo[key];excelController?.dispose();excelController=null;document.body.classList.remove('excel-workspace');hideFloorPreview(true);document.body.classList.remove('floor-docked');document.querySelector('#floor-hover')?.remove();keep(null);member=null;rows=[];days=[];inbox=[];outbox=[];replyOutbox=[];dialog.close();}
-async function req(path,{method='GET',body,auth=true,retry=true,timeoutMs=20000}={}){
+async function req(path,{method='GET',body,auth=true,retry=true,timeoutMs=20000,extraHeaders={}}={}){
   if(auth&&session&&session.expires_at<Date.now()/1000+45){if(!refreshing)refreshing=req('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token},auth:false}).then(keep).catch(err=>{clear();renderAuth();throw err;}).finally(()=>refreshing=null);await refreshing;}
   const candidate=method==='POST'&&auth&&session?tableReuseCandidate(path,body):null;
   if(candidate){
@@ -62,7 +62,7 @@ async function req(path,{method='GET',body,auth=true,retry=true,timeoutMs=20000}
     onReleased:changed=>{for(const released of changed){const row=rows.find(r=>r.id===released.id);if(row)Object.assign(row,released);}excelController?.refreshPlan?.();refreshFloorPreview();}
    }));tableReuseQueue=task.catch(()=>{});await task;
   }
-  const headers={apikey:KEY,'Content-Type':'application/json'};if(auth&&session)headers.Authorization='Bearer '+session.access_token;
+  const headers={...extraHeaders,apikey:KEY,'Content-Type':'application/json'};if(auth&&session)headers.Authorization='Bearer '+session.access_token;
   try{return await fetchJSON(BASE+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'},timeoutMs);}
   catch(err){if(auth&&err.status===401){clear();renderAuth();}throw err;}
 
@@ -243,11 +243,42 @@ async function quickConfirmation(r,mailId){
 function pendingDeliveries(){const pending=outbox.filter(o=>o.state!=='sent'&&!deliveryIsPast(o,rows,inbox)),replies=replyOutbox.filter(o=>o.state!=='sent'&&!deliveryIsPast(o,rows,inbox));return (pending.length?`<section class="mail-section"><h2>Versand offen (${pending.length})</h2><p>Diese Reservationen sind definitiv und zählen bei der Belegung mit. Ihre Bestätigungsmail muss noch erfolgreich zum Versand übergeben werden.</p>${pending.map(o=>`<article class="card"><strong>${e(o.recipient)}</strong><p>${e(o.last_error||'Versand noch nicht abgeschlossen.')}</p><button class="secondary small" data-retry="${e(o.id)}">Versand erneut versuchen</button></article>`).join('')}</section>`:'')+(replies.length?`<section class="mail-section"><h2>Antworten – Versand offen (${replies.length})</h2><p>Diese Antworten ändern keine Reservationen.</p>${replies.map(o=>`<article class="card"><strong>${e(o.recipient)}</strong><p>${e(o.subject)}<br>${e(o.last_error||'Antwortversand noch nicht abgeschlossen.')}</p><button type="button" class="secondary small" data-retry-reply="${e(o.id)}">Antwortversand erneut versuchen</button></article>`).join('')}</section>`:'');}
 
 function bindDeliveries(){document.querySelectorAll('[data-retry-reply]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await retryReplyOnly(b.dataset.retryReply);}catch(err){notice(err.message);}finally{b.disabled=false;}});document.querySelectorAll('[data-sent-mail]').forEach(b=>b.onclick=()=>openSentConfirmation(b.dataset.sentMail));document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await req('/functions/v1/confirmation-mail',{method:'POST',body:{action:'retry',id:b.dataset.retry}});await load();render();notice('Bestätigungsmail zum Versand angenommen.');}catch(err){notice(err.message);}finally{b.disabled=false;}});}
-async function renderConfirmationSettings(){const c=$('#content');c.innerHTML=`<section class="card connection-card"><h2>Bestätigungsvorlage</h2><p>Diese Vorlage gilt für neue Bestätigungen. Für einzelne Gäste könnt ihr «Bestätigen und Antwort bearbeiten» wählen.</p><p id="send-domain-status" class="hint">Absenderdomain wird geprüft …</p><form id="confirmation-settings" class="stack">${field('subject','Betreff',mailSettings.subject,'text','required maxlength="200"')}<label>Antworttext<textarea name="body" rows="7" required maxlength="12000">${e(mailSettings.body)}</textarea></label><label>Gruss und Signatur<textarea name="signature" rows="10" maxlength="4000">${e(mailSettings.signature)}</textarea></label><p class="muted">Die persönliche Anrede sowie Datum, Uhrzeit, Personenzahl und Gondelhinweis werden automatisch ergänzt. Im Text möglich: {{datum}}, {{zeit}}, {{personen}}.</p><img class="reply-banner" src="/mail-banner.png" alt="Signaturbanner Fonduehüsli">${member.owner?'<button>Vorlage speichern</button>':'<p>Die Administration kann diese Vorlage ändern.</p>'}<p id="template-error" class="error-text" role="alert"></p></form><div id="send-dns-records"></div><section id="automatic-confirmation-preview" class="card"></section></section>`;
+async function renderConfirmationSettings(){const c=$('#content');c.innerHTML=`<section class="card connection-card"><h2>Bestätigungsvorlage</h2><p>Diese Vorlage gilt für neue Bestätigungen. Für einzelne Gäste könnt ihr «Bestätigen und Antwort bearbeiten» wählen.</p><p id="send-domain-status" class="hint">Absenderdomain wird geprüft …</p><form id="confirmation-settings" class="stack">${field('subject','Betreff',mailSettings.subject,'text','required maxlength="200"')}<label>Antworttext<textarea name="body" rows="7" required maxlength="12000">${e(mailSettings.body)}</textarea></label><label>Gruss und Signatur<textarea name="signature" rows="10" maxlength="4000">${e(mailSettings.signature)}</textarea></label><p class="muted">Die persönliche Anrede sowie Datum, Uhrzeit, Personenzahl und Gondelhinweis werden automatisch ergänzt. Im Text möglich: {{datum}}, {{zeit}}, {{personen}}.</p><img class="reply-banner" src="/mail-banner.png" alt="Signaturbanner Fonduehüsli">${member.owner?'<button>Vorlage speichern</button>':'<p>Die Administration kann diese Vorlage ändern.</p>'}<p id="template-error" class="error-text" role="alert"></p></form><div id="send-dns-records"></div><section id="receipt-settings" class="card"></section><section id="automatic-confirmation-preview" class="card"></section></section>`;
  renderAutomaticConfirmationPreview($('#automatic-confirmation-preview'),{rpc});
+ renderReceiptSettings($('#receipt-settings'));
  const form=$('#confirmation-settings');if(!member.owner)for(const control of form.elements)control.disabled=true;
  form.onsubmit=async ev=>{ev.preventDefault();const b=form.querySelector('button');b.disabled=true;try{const p=Object.fromEntries(new FormData(form));await rpc('confirmation_settings_save',{p});mailSettings=p;notice('Bestätigungsvorlage gespeichert.');}catch(err){$('#template-error').textContent=err.message;}finally{b.disabled=false;}};
  try{const state=await req('/functions/v1/confirmation-mail',{method:'POST',body:{action:'status'}});if(view!=='templates')return;$('#send-domain-status').textContent=state.ready?'Versand bereit: reservation@fonduehuesli.ch':'Versand noch gesperrt: fonduehuesli.ch muss in Resend verifiziert werden.';if(!state.ready)$('#send-dns-records').innerHTML=`<h3>DNS-Einträge für die Versandfreigabe</h3><p>Diese Einträge beim Domainanbieter ergänzen und anschliessend in Resend verifizieren.</p><div class="table-scroll"><table><thead><tr><th>Typ</th><th>Name</th><th>Wert</th></tr></thead><tbody>${(state.records||[]).map(r=>`<tr><td>${e(r.type)}</td><td>${e(r.name)}</td><td class="dns-value">${e(r.value)}${r.priority?' · Priorität '+e(r.priority):''}</td></tr>`).join('')}</tbody></table></div>`;}catch(err){if($('#send-domain-status'))$('#send-domain-status').textContent=err.message;}
+}
+
+async function renderReceiptSettings(root){
+ const columns='receipt_subject,receipt_body,receipt_signature,receipt_voting';
+ const path='/rest/v1/mail_confirmation_settings?id=eq.true';
+ root.innerHTML='<h2>Automatische Eingangsbestätigung</h2><p>Vorlage wird geladen …</p>';
+ try{
+  const [settings]=await req(path+'&select='+columns);
+  if(!root.isConnected)return;
+  if(!settings)throw Error('Eingangsvorlage konnte nicht geladen werden.');
+  root.innerHTML=`<h2>Automatische Eingangsbestätigung</h2><p>Für neue Anfragen aus den Reservationsformularen. Die definitive Zusage wird separat verschickt.</p><form class="stack">
+   ${field('receipt_subject','Betreff',settings.receipt_subject,'text','required maxlength="200"')}
+   <label>Antworttext<textarea name="receipt_body" rows="5" required maxlength="12000">${e(settings.receipt_body)}</textarea></label>
+   <label>Gruss und Signatur<textarea name="receipt_signature" rows="3" maxlength="4000">${e(settings.receipt_signature)}</textarea></label>
+   <label>Abstimmungshinweis<textarea name="receipt_voting" rows="3" maxlength="2000">${e(settings.receipt_voting)}</textarea></label>
+   <p class="muted">Der Blick-Link wird während der Abstimmung ergänzt, wenn hier ein Hinweis steht.</p>
+   ${member.owner?'<button>Eingangsvorlage speichern</button>':'<p>Die Administration kann diese Vorlage ändern.</p>'}<p id="receipt-settings-status" role="status"></p></form>`;
+  const form=root.querySelector('form');
+  if(!member.owner){for(const control of form.elements)control.disabled=true;return;}
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   const button=form.querySelector('button'),status=root.querySelector('#receipt-settings-status');
+   button.disabled=true;
+   try{
+    const result=await req(path+'&select='+columns,{method:'PATCH',extraHeaders:{Prefer:'return=representation'},body:Object.fromEntries(new FormData(form))});
+    if(!result?.length)throw Error('Die Vorlage konnte nicht gespeichert werden.');
+    status.textContent='Eingangsvorlage gespeichert.';
+   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };
+ }catch(error){root.innerHTML='<h2>Automatische Eingangsbestätigung</h2><p role="alert">'+e(error.message)+'</p>';}
 }
 
 function sentConfirmations(){const count=outbox.filter(o=>o.state==='sent').length;return count?`<details class="day-notes" ${confirmationSearchQuery.trim()?'open':''}><summary>Gesendete Bestätigungen (${count})</summary><div id="sent-confirmation-browser"></div></details>`:'';}

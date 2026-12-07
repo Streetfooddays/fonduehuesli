@@ -1,3 +1,5 @@
+// Shared website loader: reservations and anonymous visitor statistics.
+(function(){if(typeof window==='undefined'||!['fonduehuesli.ch','www.fonduehuesli.ch'].includes(window.location?.hostname))return;const s=document.createElement('script');s.src='https://fonduehuesli-reservationen.onrender.com/website-tracker.js?v=20261207';s.async=true;document.head.appendChild(s);})();
 // Embedded on fonduehuesli.ch; this endpoint exposes availability only, never guests.
 (function(){'use strict';
 function findControl(form,label){

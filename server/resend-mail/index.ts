@@ -2,6 +2,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {runAutomaticConfirmation,FROM} from './automatic-core.mjs';
 import {parseMail,htmlText,verifySignature,reservationCandidate} from './mail-core.mjs';
 import {isVoucherRequest} from './voucher-request.mjs';
+import {reservationReceipt,receiptDeliveryKey} from './receipt.mjs';
 const ORIGIN='https://fonduehuesli-reservationen.onrender.com';
 const RECIPIENT='reservation@uesheuante.resend.app';
 const cors={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
@@ -50,6 +51,18 @@ Deno.serve(async(req:Request)=>{
     const detail=await api(c.api_key,'/domains/'+domain.id);return detail.status==='verified'&&detail.capabilities?.sending!=='disabled';
    },send:async(o:any)=>api(c.api_key,'/emails','POST',{from:FROM,to:[o.recipient],reply_to:'reservation@fonduehuesli.ch',subject:o.subject,text:o.message_text,html:o.message_html},o.id)});}
    catch{automatic={state:'manual'};}
+   // A receipt acknowledges the web form independently of any final confirmation.
+   const receipt=reservationReceipt(mail,parsed);
+   if(receipt){
+    try{
+     const delivery=await api(c.api_key,'/emails','POST',receipt,await receiptDeliveryKey(mail,id));
+     if(!delivery?.id)throw Error('Keine Versand-ID erhalten.');
+     console.info('Website-Reservation: Eingangsbestätigung angenommen.');
+    }catch{
+     console.error('Website-Reservation: Eingangsbestätigung fehlgeschlagen; Webhook wird erneut versucht.');
+     return answer({error:'Eingangsbestätigung konnte nicht verschickt werden.'},503);
+    }
+   }
    return answer({...result,automatic});
   }
   const jwt=req.headers.get('Authorization')?.replace(/^Bearer /,'');if(!jwt)return answer({error:'Bitte anmelden.'},401);

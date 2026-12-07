@@ -1,6 +1,6 @@
 import {escapeHTML as e} from './core.mjs';
 export async function renderWebsiteStatistics(root,{rpc}){
- root.innerHTML=`<section><h2>Webseiten-Statistik · Live</h2><div class="toolbar"><label>Zeitraum <select id="ws-days"><option value="7">7 Tage</option><option value="14" selected>14 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option></select></label><button id="ws-refresh">Aktualisieren</button><button id="ws-toggle-sources" type="button" aria-controls="ws-sources" aria-expanded="false">Alle Herkünfte anzeigen</button><small id="ws-status" role="status"></small></div><div id="ws-data"></div><section id="ws-sources" hidden></section></section>`;
+ root.innerHTML=`<section><h2>Webseiten-Statistik · Live</h2><div class="toolbar"><label>Zeitraum <select id="ws-days"><option value="7">7 Tage</option><option value="14" selected>14 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option></select></label><button id="ws-refresh">Aktualisieren</button><button id="ws-toggle-sources" type="button" aria-controls="ws-sources" aria-expanded="false">Alle Herkünfte anzeigen</button><small id="ws-status" role="status"></small></div><section id="ws-sources" hidden></section><div id="ws-data"></div></section>`;
  const status=root.querySelector('#ws-status'),data=root.querySelector('#ws-data'),days=root.querySelector('#ws-days');let busy=false;
  const toggle=root.querySelector('#ws-toggle-sources'), sources=root.querySelector('#ws-sources');
  toggle.onclick=()=>{

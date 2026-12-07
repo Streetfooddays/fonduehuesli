@@ -17,11 +17,15 @@ function address(value = '') {
   return (match?.[1] || match?.[2] || '').trim().toLowerCase();
 }
 
-function authenticationResult(value) {
+function headerValue(value) {
   const header = String(value || '').trim();
-  // Resend serializes repeated inbound headers as a JSON array string.
-  if (header.startsWith('[')) {
-    try { return String(JSON.parse(header)[0] || ''); } catch { return ''; }
+  // Resend may encode both date values and repeated headers as JSON strings.
+  if (header.startsWith('"') || header.startsWith('[')) {
+    try {
+      const decoded = JSON.parse(header);
+      const first = Array.isArray(decoded) ? decoded[0] : decoded;
+      return typeof first === 'string' ? first : '';
+    } catch { return ''; }
   }
   return header;
 }
@@ -29,11 +33,11 @@ function authenticationResult(value) {
 export function reservationReceipt(mail, parsed, now = Date.now()) {
   if (!FORM_SUBJECTS.has(String(mail.subject || '').trim().toLowerCase()) ||
       address(mail.from) !== 'no-reply@weebly.com' || parsed.draft.is_reply) return null;
-  const auth = authenticationResult(mail.headers?.['authentication-results']);
+  const auth = headerValue(mail.headers?.['authentication-results']);
   if (!/^\s*receive\.forge\.rmta\.net\s*;/i.test(auth) ||
       !/;\s*dmarc=pass\b[^;]*\bheader\.from=weebly\.com(?=[\s;]|$)/i.test(auth)) return null;
 
-  const submitted = Date.parse(mail.headers?.date || '');
+  const submitted = Date.parse(headerValue(mail.headers?.date));
   const received = Date.parse(mail.created_at || mail.received_at || '');
   if (!(submitted >= RECEIPTS_START && submitted <= now &&
         received >= RECEIPTS_START && received <= now &&

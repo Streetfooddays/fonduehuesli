@@ -26,7 +26,7 @@ test('a signed reply is parsed from the entire thread and never enters automatic
 });
 
 test('verified Weebly reservation receipts are independent of confirmation and use a stable retry key',async()=>{
- const mail={from:'Weebly <no-reply@weebly.com>',subject:'Neue Formulareingabe: Reservierung Fonduehüsli 2026',message_id:'<website-form-1@example.invalid>',created_at:'2026-12-07T09:00:00Z',headers:{date:'Mon, 07 Dec 2026 09:00:00 +0000','authentication-results':JSON.stringify(['receive.forge.rmta.net; dkim=pass; dmarc=pass header.from=weebly.com','fwd-relay2.stackmail.com; dkim=pass']),'reply-to':'Guest <gast@example.invalid>'}};
+ const mail={from:'Weebly <no-reply@weebly.com>',subject:'Neue Formulareingabe: Reservierung Fonduehüsli 2026',message_id:'<website-form-1@example.invalid>',created_at:'2026-12-07T09:00:00Z',headers:{date:JSON.stringify('2026-12-07T08:59:54.000Z'),'authentication-results':JSON.stringify(['receive.forge.rmta.net; dkim=pass; dmarc=pass header.from=weebly.com','fwd-relay2.stackmail.com; dkim=pass']),'reply-to':'Guest <gast@example.invalid>'}};
  const parsed={draft:{data:{email:'gast@example.invalid'}},issues:[]};
  const receipt=reservationReceipt(mail,parsed,Date.parse('2026-12-07T09:01:00Z'));
  assert.deepEqual(receipt.to,['gast@example.invalid']);

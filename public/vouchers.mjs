@@ -1,3 +1,4 @@
+import {voucherQuantity, voucherTotalCents, voucherNumberLabel, voucherReply} from './voucher-mail.mjs';
 import {guest, escapeHTML as e} from './core.mjs';
 
 const currency = new Intl.NumberFormat('de-CH', {style: 'currency', currency: 'CHF'});
@@ -71,7 +72,8 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
         <label>Hausnummer<input name="building" maxlength="16"></label>
         <label>PLZ<input name="postcode" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="billing postal-code" required></label>
         <label>Ort<input name="city" maxlength="35" autocomplete="billing address-level2" required></label>
-        <label>Betrag in CHF<input name="amount" inputmode="decimal" placeholder="100.00" required></label>
+        <label>Anzahl Gutscheine<input name="quantity" type="number" min="1" max="100" step="1" value="1" required></label>
+        <label>Betrag pro Gutschein in CHF<input name="amount" inputmode="decimal" placeholder="100.00" required></label>
         <label class="voucher-wide">Persönliche Widmung (optional)<textarea name="note" rows="3" maxlength="320"></textarea></label>
       </fieldset>
       <div class="actions"><button type="submit">PDFs erstellen und ansehen</button></div>
@@ -135,8 +137,8 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
       <dl>
         <div><dt>Empfänger</dt><dd>${e(row.email)}</dd></div>
         <div><dt>Versandzeit</dt><dd><time datetime="${e(row.sent_at)}">${e(sentTime.format(new Date(row.sent_at)))}</time></dd></div>
-        <div><dt>Gutschein</dt><dd>${e(row.voucher_no)} · ${e(amount(row.amount_cents))}</dd></div>
-        <div><dt>Rechnung</dt><dd>${e(row.invoice_no)}</dd></div>
+        <div><dt>Gutschein</dt><dd>${e(voucherNumberLabel(row))} · ${voucherQuantity(row)} × ${e(amount(row.amount_cents))}</dd></div>
+        <div><dt>Rechnung</dt><dd>${e(row.invoice_no)} · Total ${e(amount(voucherTotalCents(row)))}</dd></div>
       </dl>
       ${archived ? '<p>Die Mailanfrage wurde als erledigt abgelegt.</p>' : ''}
       <div class="actions">
@@ -161,7 +163,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
     receipt.hidden = true;
     opened = row;
     const documents = [
-      {title: 'Gutschein', no: row.voucher_no, url: pdfLink(row.documents.voucher)},
+      {title: voucherQuantity(row) > 1 ? 'Gutscheine' : 'Gutschein', no: row.voucher_no, url: pdfLink(row.documents.voucher)},
       {title: 'Rechnung', no: row.invoice_no, url: pdfLink(row.documents.invoice)},
     ];
     urls = documents.map(doc => doc.url);
@@ -172,8 +174,8 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
       <div>${e(row.mail.text || '')}</div>
     </section>` : '<p class="muted">Der E-Mail-Text ist momentan nicht abrufbar.</p>') : ''}
     <div class="voucher-review-heading">
-      <div><h3 tabindex="-1">Vorschau · ${e(row.voucher_no)}</h3>
-      <p>${e(amount(row.amount_cents))} · ${e(row.name)}<br>Versand an <strong>${e(row.email)}</strong></p></div>
+      <div><h3 tabindex="-1">Vorschau · ${e(voucherNumberLabel(row))}</h3>
+      <p>${voucherQuantity(row)} × ${e(amount(row.amount_cents))} · Total ${e(amount(voucherTotalCents(row)))} · ${e(row.name)}<br>Versand an <strong>${e(row.email)}</strong></p></div>
       ${sentVoucher ? '' : `<button type="button" class="quiet small" data-voucher-close>${backToReceipt ? 'Zur Versandbestätigung' : 'Vorschau schliessen'}</button>`}
     </div>
     <div class="voucher-pdfs">${documents.map(doc => `<section>
@@ -184,7 +186,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
     </section>`).join('')}</div>
     ${sentVoucher || row.sent_at ? '' : `<div class="voucher-send actions">
       <span data-voucher-send-state>${e(status(row))}</span>
-      <button type="button" data-voucher-send>Versand</button>
+      <button type="button" data-voucher-send>Antwort bearbeiten und versenden</button>
     </div>`}`;
     if (sentVoucher) return;
     preview.querySelector('[data-voucher-close]').onclick = () => {
@@ -196,17 +198,64 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
       backToReceipt?.();
     };
     const send = preview.querySelector('[data-voucher-send]');
-    if (send) send.onclick = () => run(async () => {
-      const result = await request({action: 'send', id: row.id});
-      if (!result.sent_at) throw new Error('Der Versand wurde noch nicht bestätigt.');
-      row.sent_at = result.sent_at;
-      if (result.voucher_sent_at) onMailArchived?.(result);
-      if (disposed) return;
-      showReceipt(row, !!result.voucher_sent_at);
-      await refreshHistory();
-    });
+    if (send) send.onclick = () => showReplyEditor(row);
     if (busy && send) send.disabled = true;
     if (scroll) preview.querySelector('h3').focus();
+  }
+
+  function showReplyEditor(row, duringOperation = false) {
+    if ((busy && !duringOperation) || disposed) return;
+    let editor = preview.querySelector('[data-voucher-reply]');
+    if (editor) {editor.querySelector('textarea').focus(); return;}
+    const defaults = voucherReply(row);
+    const frozen = !!row.first_send_attempt;
+    editor = document.createElement('form');
+    editor.dataset.voucherReply = '';
+    editor.className = 'stack voucher-reply-editor';
+    editor.innerHTML = `<h3>Antwort vor dem Versand bearbeiten</h3>
+      <p>An <strong>${e(row.email)}</strong> · ${voucherQuantity(row)} Gutschein${voucherQuantity(row) === 1 ? '' : 'e'} und eine Rechnung im Anhang</p>
+      ${frozen ? '<p class="hint">Der Versand wurde bereits begonnen. Erneut versuchen sendet dieselbe gespeicherte Antwort.</p>' : ''}
+      <label>Betreff<input name="subject" maxlength="200" required value="${e(row.reply_subject || defaults.subject)}" ${frozen ? 'readonly' : ''}></label>
+      <label>Antwort<textarea name="text" rows="10" maxlength="8000" required ${frozen ? 'readonly' : ''}>${e(row.reply_text || defaults.text)}</textarea></label>
+      <div class="actions"><button type="button" class="secondary" data-voucher-reply-cancel>Zurück zur Vorschau</button><button type="submit" data-voucher-reply-submit>${frozen ? 'Gespeicherten Versand erneut versuchen' : 'Gutscheine und Rechnung senden'}</button></div>`;
+    preview.append(editor);
+    preview.querySelector('.voucher-send').hidden = true;
+    editor.querySelector('[data-voucher-reply-cancel]').onclick = () => {
+      if (busy) return;
+      editor.remove();
+      preview.querySelector('.voucher-send').hidden = false;
+    };
+    editor.onsubmit = event => {
+      event.preventDefault();
+      const reply = Object.fromEntries(new FormData(editor));
+      void run(async () => {
+        let result;
+        try {result = await request({action: 'send', id: row.id, reply});}
+        catch (error) {
+          // Reload the persisted first attempt so a retry cannot silently change its message.
+          try {
+            const latest = await request({action: 'preview', id: row.id});
+            if (latest.sent_at) {
+              showReceipt(latest);
+              await refreshHistory();
+              return;
+            }
+            showPreview(latest, false);
+            showReplyEditor(latest, true);
+          } catch { /* Keep the original error visible. */ }
+          throw error;
+        }
+        if (!result.sent_at) throw new Error('Der Versand wurde noch nicht bestätigt.');
+        row.sent_at = result.sent_at;
+        row.reply_subject = reply.subject;
+        row.reply_text = reply.text;
+        if (result.voucher_sent_at) onMailArchived?.(result);
+        if (disposed) return;
+        showReceipt(row, !!result.voucher_sent_at);
+        await refreshHistory();
+      });
+    };
+    editor.querySelector('textarea').focus();
   }
 
   async function refreshHistory() {
@@ -220,7 +269,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
       }
       history.innerHTML = rows.map(row => `<div class="voucher-history-row">
         <div><strong>${e(row.voucher_no)} · ${e(row.name)}</strong>
-        <span>${e(date(row.issued_on))} · ${e(amount(row.amount_cents))} · ${e(status(row))}</span></div>
+        <span>${e(date(row.issued_on))} · ${voucherQuantity(row)} × ${e(amount(row.amount_cents))} · Total ${e(amount(voucherTotalCents(row)))} · ${e(status(row))}</span></div>
         <button type="button" class="secondary small" data-voucher-open="${e(row.id)}" ${busy ? 'disabled' : ''}>${row.sent_at ? 'Versandbestätigung' : 'Ansehen'}</button>
       </div>`).join('');
       history.querySelectorAll('[data-voucher-open]').forEach(button => {
@@ -244,8 +293,8 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
     fields.disabled = on;
     history?.querySelectorAll('button').forEach(button => {button.disabled = on;});
     receipt.querySelectorAll('button').forEach(button => {button.disabled = on;});
-    const send = preview.querySelector('[data-voucher-send]');
-    if (send) send.disabled = on || !!opened?.sent_at;
+    preview.querySelectorAll('[data-voucher-send], [data-voucher-reply-submit]').forEach(button => {button.disabled = on || !!opened?.sent_at;});
+    preview.querySelectorAll('[data-voucher-reply] input,[data-voucher-reply] textarea').forEach(field => {field.disabled = on;});
   }
 
   async function run(action) {

@@ -43,7 +43,9 @@ export function voucherOrderFields(body) {
   const comment = find(/^(?:kommentar|bemerkungen?|nachricht)$/i);
   const fulfilmentNote = /\b(?:bis spätestens|versand|abhol(?:en|ung)|rechnungsadresse|bitte zustellen|bitte (?:senden|schicken)|als pdf|per e-mail|ich brauche den gutschein bis)\b/iu.test(comment);
   const dedication = explicit || (fulfilmentNote ? '' : comment);
+  const quantity = find(/^anzahl gutscheine$/i).match(/^([1-9]\d{0,2})(?:\s*(?:Stk\.?|Stück|Gutscheine?))?$/i)?.[1];
   return {
+    ...(quantity ? {quantity} : {}),
     amount: cleanAmount(find(/^(?:ich bestelle|gutscheinwert|betrag|wert)/i)),
     note: dedication,
     postcode,

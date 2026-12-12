@@ -1,3 +1,4 @@
+import {voucherReply, checkedVoucherReply} from './voucher-mail.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {createDocuments, validateVoucher} from './documents.mjs';
 
@@ -12,7 +13,7 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
   auth: {persistSession: false, autoRefreshToken: false},
 });
 const table = () => admin.from('voucher_documents');
-const summaryFields = 'id,voucher_no,invoice_no,issued_on,due_on,name,email,amount_cents,sent_at,first_send_attempt';
+const summaryFields = 'id,voucher_no,invoice_no,issued_on,due_on,name,email,amount_cents,quantity,voucher_numbers,reply_subject,reply_text,sent_at,first_send_attempt';
 const from = 'Fonduehüsli Bülach <reservation@fonduehuesli.ch>';
 
 async function checked(request: any) {
@@ -41,19 +42,20 @@ function preview(row: any) {
 }
 
 async function sentMessage(row: any) {
-  if (!row.resend_id || !/^[0-9a-f-]{36}$/i.test(row.resend_id)) return null;
+  const saved = row.reply_subject && row.reply_text ? {subject: row.reply_subject, text: row.reply_text} : null;
+  if (!row.resend_id || !/^[0-9a-f-]{36}$/i.test(row.resend_id)) return saved;
   try {
     const credentials = await checked(admin.rpc('mail_credentials'));
-    if (!credentials?.api_key) return null;
+    if (!credentials?.api_key) return saved;
     const response = await fetch('https://api.resend.com/emails/' + row.resend_id, {
       headers: {Authorization: 'Bearer ' + credentials.api_key},
       signal: AbortSignal.timeout(4500),
     });
-    if (!response.ok) return null;
+    if (!response.ok) return saved;
     const mail = await response.json();
-    return {subject: mail.subject, text: mail.text, last_event: mail.last_event};
+    return {subject: saved?.subject || mail.subject, text: saved?.text || mail.text, last_event: mail.last_event};
   } catch {
-    return null;
+    return saved;
   }
 }
 
@@ -61,7 +63,7 @@ async function finishDelivery(id: string, resendId: string | null = null) {
   return answer(await checked(admin.rpc('finish_voucher_delivery', {p_id: id, p_resend_id: resendId})));
 }
 
-async function sendVoucher(row: any) {
+async function sendVoucher(row: any, requestedReply: unknown) {
   if (row.sent_at) return finishDelivery(row.id);
   if (row.mail_id) {
     const mail = await checked(admin.from('mail_inbox').select('voucher_sent_at').eq('id', row.mail_id).maybeSingle());
@@ -70,9 +72,10 @@ async function sendVoucher(row: any) {
   const {documents} = await ensureDocuments(row);
   const credentials = await checked(admin.rpc('mail_credentials'));
   if (!credentials?.enabled || !credentials?.api_key) return answer({error: 'Der E-Mail-Versand ist noch nicht verbunden.'}, 409);
-  const started = await checked(table().update({first_send_attempt: new Date().toISOString()})
-    .eq('id', row.id).is('first_send_attempt', null).select('first_send_attempt,sent_at').maybeSingle());
-  const delivery = started || await checked(table().select('first_send_attempt,sent_at').eq('id', row.id).single());
+  const reply = row.first_send_attempt ? {subject: row.reply_subject || voucherReply(row).subject, text: row.reply_text || voucherReply(row).text} : checkedVoucherReply(requestedReply);
+  const started = await checked(table().update({first_send_attempt: new Date().toISOString(), reply_subject: reply.subject, reply_text: reply.text})
+    .eq('id', row.id).is('first_send_attempt', null).select('first_send_attempt,sent_at,reply_subject,reply_text').maybeSingle());
+  const delivery = started || await checked(table().select('first_send_attempt,sent_at,reply_subject,reply_text').eq('id', row.id).single());
   if (delivery.sent_at) return finishDelivery(row.id);
   // Resend retains idempotency keys for 24 hours. Leave a margin before expiry.
   if (Date.now() - Date.parse(delivery.first_send_attempt) >= 23 * 60 * 60 * 1000) {
@@ -87,8 +90,8 @@ async function sendVoucher(row: any) {
     },
     body: JSON.stringify({
       from, to: [row.email], reply_to: 'reservation@fonduehuesli.ch',
-      subject: 'Dein Fonduehüsli-Gutschein ' + row.voucher_no,
-      text: 'Guten Tag\n\nIm Anhang findest du deinen Gutschein für das Fonduehüsli Bülach und die Rechnung.\n\nViel Freude beim Verschenken und bis bald auf dem Lindenhof!\n\nFreundliche Grüsse\nFonduehüsli Bülach',
+      subject: delivery.reply_subject || voucherReply(row).subject,
+      text: delivery.reply_text || voucherReply(row).text,
       attachments: [
         {filename: 'Gutschein-' + row.voucher_no + '.pdf', content: documents.voucher},
         {filename: 'Rechnung-' + row.invoice_no + '.pdf', content: documents.invoice},
@@ -120,7 +123,7 @@ Deno.serve(async (req: Request) => {
     if (!member?.active) return answer({error: 'Kein Teamzugriff.'}, 403);
 
     const raw = await req.text();
-    if (raw.length > 6000) return answer({error: 'Die Eingabe ist zu lang.'}, 413);
+    if (raw.length > 18000) return answer({error: 'Die Eingabe ist zu lang.'}, 413);
     let body;
     try { body = JSON.parse(raw); } catch { return answer({error: 'Eingabe prüfen.'}, 400); }
     if (!body || typeof body !== 'object') return answer({error: 'Eingabe prüfen.'}, 400);
@@ -161,7 +164,7 @@ Deno.serve(async (req: Request) => {
     }
     const row = await lookup(body.id);
     if (!row) return answer({error: 'Gutschein nicht gefunden.'}, 404);
-    if (body.action === 'send') return await sendVoucher(row);
+    if (body.action === 'send') return await sendVoucher(row, body.reply);
     const saved = await ensureDocuments(row);
     return answer(body.include_message === true && saved.sent_at
       ? {...preview(saved), mail: await sentMessage(saved)}

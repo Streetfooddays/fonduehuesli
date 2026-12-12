@@ -1,3 +1,4 @@
+import {voucherQuantity, voucherNumbers, voucherTotalCents} from './voucher-mail.mjs';
 import {PDFDocument, StandardFonts, rgb} from 'npm:pdf-lib@1.17.1';
 import QRCode from 'npm:qrcode@1.5.4';
 import {fondueJpg, companyPng} from './assets.mjs';
@@ -132,7 +133,10 @@ export function normalizeVoucher(input, font) {
   const amount_cents = Math.round(Number(entered) * 100);
   if (amount_cents <= 0) throw new Error('Der Betrag muss grösser als CHF 0.00 sein.');
   if (note && wrap(note, dedicationFont(font), 14, width - 130).length > 6) throw new Error('Die Widmung darf im Gutschein höchstens sechs Zeilen belegen.');
-  return {name, street, building, postcode, city, email, note, amount_cents};
+  const quantity = input.quantity == null ? 1 : Number(input.quantity);
+  if (!/^[1-9]\d*$/.test(String(input.quantity ?? 1)) || !Number.isSafeInteger(quantity) || quantity > 100) throw new Error('Anzahl Gutscheine zwischen 1 und 100 eingeben.');
+  if (amount_cents * quantity > 99999999) throw new Error('Der Gesamtbetrag darf CHF 999’999.99 nicht übersteigen.');
+  return {name, street, building, postcode, city, email, note, amount_cents, quantity};
 }
 
 export async function validateVoucher(input) {
@@ -225,37 +229,41 @@ function demoMark(text) {
 
 export async function createDocuments(d, {demo = false} = {}) {
   const voucher = await document('Gutschein ' + d.voucher_no, d.issued_on);
-  const v = draw(voucher.pdf.addPage([width, height]), voucher.regular, voucher.bold);
   const fondue = await voucher.pdf.embedJpg(fondueJpg);
-  const center = (value, top, size, extra = {}) => v.text(value, width / 2, top, size, {align: 'center', ...extra});
-  v.image(fondue, width / 2 - 86, 50, 172, 172);
-  v.text('NO. ' + d.voucher_no, width - 58, 50, 10, {align: 'right'});
-  center('Gutschein', 233, 64);
-  center('Im Wert von', 351, 24);
-  center('CHF ' + amount(d), 395, 26);
-  center('Einlösbar im Fonduehüsli auf dem', 461, 19);
-  center('Lindenhof in Bülach', 493, 19);
-  if (d.note) {
-    const size = 14, font = voucher.regular;
-    const lines = wrap(d.note, dedicationFont(font), size, width - 130);
-    const icons = new Map();
-    for (const [index, line] of lines.entries()) {
-      const runs = dedicationRuns(line);
-      let x = (width - runs.reduce((total, run) => total + runWidth(run, font, size), 0)) / 2;
-      const top = 540 + index * 18;
-      for (const run of runs) {
-        if (run.emoji) {
-          if (!icons.has(run.emoji)) icons.set(run.emoji, await voucher.pdf.embedPng(dedicationEmoji[run.emoji]));
-          v.image(icons.get(run.emoji), x + 0.5, top + 0.5, size, size);
-        } else v.text(run.text, x, top, size);
-        x += runWidth(run, font, size);
+  const numbers = voucherNumbers(d);
+  if (numbers.length !== voucherQuantity(d)) throw new Error('Gutscheinnummern und Anzahl stimmen nicht überein.');
+  for (const voucherNumber of numbers) {
+    const v = draw(voucher.pdf.addPage([width, height]), voucher.regular, voucher.bold);
+    const center = (value, top, size, extra = {}) => v.text(value, width / 2, top, size, {align: 'center', ...extra});
+    v.image(fondue, width / 2 - 86, 50, 172, 172);
+    v.text('NO. ' + voucherNumber, width - 58, 50, 10, {align: 'right'});
+    center('Gutschein', 233, 64);
+    center('Im Wert von', 351, 24);
+    center('CHF ' + amount(d), 395, 26);
+    center('Einlösbar im Fonduehüsli auf dem', 461, 19);
+    center('Lindenhof in Bülach', 493, 19);
+    if (d.note) {
+      const size = 14, font = voucher.regular;
+      const lines = wrap(d.note, dedicationFont(font), size, width - 130);
+      const icons = new Map();
+      for (const [index, line] of lines.entries()) {
+        const runs = dedicationRuns(line);
+        let x = (width - runs.reduce((total, run) => total + runWidth(run, font, size), 0)) / 2;
+        const top = 540 + index * 18;
+        for (const run of runs) {
+          if (run.emoji) {
+            if (!icons.has(run.emoji)) icons.set(run.emoji, await voucher.pdf.embedPng(dedicationEmoji[run.emoji]));
+            v.image(icons.get(run.emoji), x + 0.5, top + 0.5, size, size);
+          } else v.text(run.text, x, top, size);
+          x += runWidth(run, font, size);
+        }
       }
     }
+    center('Bülach, ' + formatDate(d.issued_on, true), 655, 18);
+    center(business + ', ' + address + ', ' + location, 712, 15);
+    center('Fonduehüsli Bülach | Lindenhof | 8180 Bülach | www.fonduehuesli.ch | info@soo-event.ch | 078 825 86 54', 797, 9, {fit: width - 66});
+    if (demo) demoMark(v.text);
   }
-  center('Bülach, ' + formatDate(d.issued_on, true), 655, 18);
-  center(business + ', ' + address + ', ' + location, 712, 15);
-  center('Fonduehüsli Bülach | Lindenhof | 8180 Bülach | www.fonduehuesli.ch | info@soo-event.ch | 078 825 86 54', 797, 9, {fit: width - 66});
-  if (demo) demoMark(v.text);
 
   const invoice = await document('Rechnung ' + d.invoice_no, d.issued_on);
   const page = invoice.pdf.addPage([width, height]);
@@ -284,12 +292,13 @@ export async function createDocuments(d, {demo = false} = {}) {
   }
   i.line(55, 370, 540);
   i.text('1', 55, 379);
-  i.text('Gutschein ' + d.voucher_no, 105, 379);
-  i.text('1.00 Stk', 336, 379, 10, right);
+  i.text('Gutschein ' + d.voucher_no, 105, 379, 10, {fit: 210});
+  if (numbers.length > 1) i.text('bis ' + numbers.at(-1), 105, 395, 9, {fit: 210});
+  i.text(voucherQuantity(d) + '.00 Stk', 336, 379, 10, right);
   i.text(amount(d), 434, 379, 10, right);
-  i.text(amount(d), 540, 379, 10, right);
+  i.text((voucherTotalCents(d) / 100).toFixed(2), 540, 379, 10, right);
   i.line(55, 414, 540);
-  for (const [label, value, top, bold] of [['Total', amount(d), 421, true], ['Zzgl. MWST 0.00%', '0.00', 441, false], ['Betrag inkl. MWST', amount(d), 462, true]]) {
+  for (const [label, value, top, bold] of [['Total', (voucherTotalCents(d) / 100).toFixed(2), 421, true], ['Zzgl. MWST 0.00%', '0.00', 441, false], ['Betrag inkl. MWST', (voucherTotalCents(d) / 100).toFixed(2), 462, true]]) {
     i.text(label, 105, top, 10, {bold});
     i.text(value, 540, top, 10, {...right, bold});
   }
@@ -305,7 +314,7 @@ export async function createDocuments(d, {demo = false} = {}) {
   if (demo) demoMark(i.text);
 
   const slip = invoice.pdf.addPage([width, height]);
-  qrSlip(d, slip, invoice, demo);
+  qrSlip({...d, amount_cents: voucherTotalCents(d)}, slip, invoice, demo);
   if (demo) demoMark(draw(slip, invoice.regular, invoice.bold).text);
   return {voucher: await voucher.pdf.saveAsBase64(), invoice: await invoice.pdf.saveAsBase64()};
 }

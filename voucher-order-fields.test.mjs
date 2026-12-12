@@ -7,7 +7,7 @@ test('reads multiline voucher orders and retains the personal dedication', () =>
     + 'Anzahl Gutscheine:\n1\n\nIch bestelle einen Gutschein im Wert von\n80\n\n'
     + 'Kommentar\nFür mein liebes Mami ❤️\n\nIch freue mich auf den Abend mit dir 🥰\n\n[https://tracking.example.invalid]';
   assert.deepEqual(voucherOrderFields(body), {
-    amount: '80.00', note: 'Für mein liebes Mami ❤️\n\nIch freue mich auf den Abend mit dir 🥰',
+    quantity: '1', amount: '80.00', note: 'Für mein liebes Mami ❤️\n\nIch freue mich auf den Abend mit dir 🥰',
     postcode: '8153', city: 'Rümlang', comment: '',
   });
 });
@@ -23,8 +23,13 @@ test('keeps fulfilment instructions out of the printable dedication', () => {
 
 test('leaves unspecified and ambiguous fields empty', () => {
   assert.deepEqual(voucherOrderFields('Anzahl Gutscheine: 2\nKommentar:\n\n[https://tracking.example.invalid]'), {
-    amount: '', note: '', postcode: '', city: '', comment: '',
+    quantity: '2', amount: '', note: '', postcode: '', city: '', comment: '',
   });
   assert.equal(voucherOrderFields('Betrag: 80 oder 100\nPLZ: 12').amount, '');
   assert.equal(voucherOrderFields('Gutscheinwert: CHF 80.–').amount, '80.00');
+});
+
+test('recognizes an editable quantity without guessing ambiguous counts', () => {
+  assert.equal(voucherOrderFields('Anzahl Gutscheine: 3 Stück').quantity, '3');
+  assert.equal(voucherOrderFields('Anzahl Gutscheine: 2 oder 3').quantity, undefined);
 });

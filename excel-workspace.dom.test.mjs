@@ -5,12 +5,12 @@ import {parseHTML} from 'linkedom';
 import {renderExcelWorkspace} from './public/excel-workspace.mjs';
 const row=(id,date='2099-01-01')=>({id,date,time:'18:00',people:4,status:'Offen',table_no:'1',data:JSON.stringify({first:'Anna',last:'Muster',email:'anna@example.invalid'})});
 const request=(id,booking=null)=>({id,reservation_id:booking?.id||null,received_at:'2098-12-01T10:00:00Z',state:booking?'imported':'review',sender:'Anna Muster <anna@example.invalid>',subject:'Synthetic request',issues:[],draft:booking?{date:booking.date,time:booking.time,people:booking.people,data:JSON.parse(booking.data)}:{date:'',time:'',people:null,data:{}}});
-function mount(t,{rows=[],inbox=[],body='',date='2099-01-01',saveOverride=null,deleteRequest=null,confirmOverride=null,historyOverride=null}={}){
+function mount(t,{rows=[],inbox=[],body='',date='2099-01-01',saveOverride=null,deleteRequest=null,confirmOverride=null,historyOverride=null,statusChanged=null}={}){
  const {window,document}=parseHTML('<html><body><main id="root"></main></body></html>');globalThis.window=window;globalThis.document=document;
  // LinkeDOM models DOM events. These three browser layout/dialog APIs are recorded rather than rendered.
  window.HTMLElement.prototype.scrollIntoView=function(){this.dataset.scrolled='true';};window.HTMLElement.prototype.showModal=function(){this.setAttribute('open','');};window.HTMLElement.prototype.close=function(){this.removeAttribute('open');};
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){const value=this.getAttribute('data-test-value');if(value!==null)return value;const option=this.querySelector('option[selected]')||this.querySelector('option');return option?(option.getAttribute('value')??option.textContent):'';},set(v){this.setAttribute('data-test-value',v);},configurable:true});
- const state={rows,inbox,outbox:[],layouts:[]},calls=[];const saveReservation=async payload=>{calls.push(['save',structuredClone(payload)]);if(saveOverride)await saveOverride(payload,state);const i=state.rows.findIndex(r=>r.id===(payload.id||payload.createId)),old=state.rows[i]||{};const saved={...old,id:payload.id||payload.createId,date:payload.date,time:payload.time,people:payload.people,status:payload.status,table_no:payload.tableNo,note:payload.note,data:JSON.stringify(payload.data),revision:(old.revision||0)+1};if(i>=0)state.rows[i]=saved;else state.rows.push(saved);};const controller=renderExcelWorkspace(document.querySelector('#root'),{date,...(historyOverride?{loadRequestHistory:historyOverride}:{}),confirm:confirmOverride||(()=>{}),saveReservation,afterSave:async(p,id)=>state.rows.find(r=>r.id===(p.id||id)),getState:()=>state,needsAction:m=>!['confirmed','ignored'].includes(m.state),onDate(){},readMail:async()=>({body}),notice(){},replyOnly:id=>calls.push(['reply-only',id]),deleteReservation:id=>{calls.push(['delete-request',id]);deleteRequest?.(id);},editRequest:id=>calls.push(['edit',id]),transfer:async id=>{calls.push(['transfer',id]);return null;},ignore:async id=>{calls.push(['ignore',id]);state.inbox.find(m=>m.id===id).state='ignored';}});
+ const state={rows,inbox,outbox:[],layouts:[]},calls=[];const saveReservation=async payload=>{calls.push(['save',structuredClone(payload)]);if(saveOverride)await saveOverride(payload,state);const i=state.rows.findIndex(r=>r.id===(payload.id||payload.createId)),old=state.rows[i]||{};const saved={...old,id:payload.id||payload.createId,date:payload.date,time:payload.time,people:payload.people,status:payload.status,table_no:payload.tableNo,note:payload.note,data:JSON.stringify(payload.data),revision:(old.revision||0)+1};if(i>=0)state.rows[i]=saved;else state.rows.push(saved);};const controller=renderExcelWorkspace(document.querySelector('#root'),{date,statusChanged:statusChanged||(()=>{}),...(historyOverride?{loadRequestHistory:historyOverride}:{}),confirm:confirmOverride||(()=>{}),saveReservation,afterSave:async(p,id)=>state.rows.find(r=>r.id===(p.id||id)),getState:()=>state,needsAction:m=>!['confirmed','ignored'].includes(m.state),onDate(){},readMail:async()=>({body}),notice(){},replyOnly:id=>calls.push(['reply-only',id]),deleteReservation:id=>{calls.push(['delete-request',id]);deleteRequest?.(id);},editRequest:id=>calls.push(['edit',id]),transfer:async id=>{calls.push(['transfer',id]);return null;},ignore:async id=>{calls.push(['ignore',id]);state.inbox.find(m=>m.id===id).state='ignored';}});
  t.after(()=>{controller.dispose();delete globalThis.window;delete globalThis.document;});return {document,state,calls,controller};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -155,4 +155,18 @@ test('contact search lists all reservations matching email or telephone even wit
  const a=row('a'),b={...row('b','2099-02-01'),data:JSON.stringify({first:'Other',last:'Name',email:'other@example.invalid',phone:'0791234567'})},c=row('c','2099-03-01'),m=request('all-hits',a);m.draft.data.phone='+41 79 123 45 67';
  const {document,calls}=mount(t,{rows:[a,b,c],inbox:[m]});await tick();await tick();
  assert.equal(document.querySelectorAll('[data-request-booking]').length,3);const hits=document.querySelector('[data-request-match]');assert(hits.textContent.includes('Telefon'));assert(hits.textContent.includes('E-Mail'));assert(hits.textContent.includes('01.02.2099'));assert.deepEqual(calls,[]);
+});
+
+
+test('Excel status saves notify the no-show workflow once, while contact edits do not change status', async t => {
+ const changed=[];
+ const r={...row('no-show','2000-12-01'),status:'Bestätigt'};
+ const {document}=mount(t,{rows:[r],date:r.date,statusChanged:(before,after)=>{if(before?.status!==after.status)changed.push([before.status,after.status]);}});
+ const tr=document.querySelector('[data-sheet-id="no-show"]');
+ const status=tr.querySelector('[name=status]');
+ status.value='Storniert';inputEvent(document,status);key(tr,status,'Enter');await tick();await tick();
+ assert.deepEqual(changed,[['Bestätigt','Storniert']]);
+ const phone=tr.querySelector('[name=phone]');phone.value='079 000 00 00';inputEvent(document,phone);key(tr,phone,'Enter');await tick();await tick();
+ assert.equal(changed.length,1);
+ assert(tr.querySelector('[data-no-show]'));
 });

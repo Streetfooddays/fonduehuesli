@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseHTML} from 'linkedom';
+import {openNoShowDialog, promptNoShow} from './public/no-show.mjs';
+import {noShowDefaults} from './public/no-show-core.mjs';
+
+function mount(t) {
+  const {window, document} = parseHTML('<html><body></body></html>');
+  const originalFormData = globalThis.FormData;
+  globalThis.window = window;
+  globalThis.document = document;
+  window.HTMLElement.prototype.showModal = function () {this.setAttribute('open', '');};
+  window.HTMLElement.prototype.close = function () {this.removeAttribute('open'); this.onclose?.();};
+  globalThis.FormData = class {
+    constructor(form) {this.values = [...form.querySelectorAll('[name]')].map(input => [input.name, input.value]);}
+    [Symbol.iterator]() {return this.values[Symbol.iterator]();}
+  };
+  t.after(() => {
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+    globalThis.FormData = originalFormData;
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  return document;
+}
+const booking = {id: 'synthetic', date: '2000-12-01', time: '18:00', people: 2, status: 'Bestätigt',
+  data: JSON.stringify({first: 'Muster', last: 'Gast', email: 'example@example.invalid'})};
+
+test('opening and previewing never send, amount starts empty, and sending requires deliberate review', async t => {
+  const document = mount(t);
+  const calls = [];
+  let invoice;
+  const req = async (url, {body}) => {
+    calls.push(body);
+    if (body.action === 'prepare') invoice = {invoice_no: 'NS-TEST', revision: 2, state: 'draft', document: 'UERG',
+      details: {...body.details, amount_cents: 4500}};
+    if (body.action === 'send') invoice = {...invoice, state: 'sent', sent_at: '2026-12-12T12:00:00Z'};
+    return {invoice};
+  };
+  await openNoShowDialog(booking, {req, notice() {}});
+  const form = document.querySelector('form');
+  assert.equal(form.querySelector('[name=amount]').value, '');
+  assert(form.querySelector('[name=explanation]').value.includes('beim Absenden der Reservation akzeptierte Hinweis'));
+  form.querySelector('[name=amount]').value = '45.00';
+  await form.onsubmit({target: form, preventDefault() {}});
+  assert.deepEqual(calls.map(call => call.action), ['get', 'prepare']);
+  const send = document.querySelector('[data-send]');
+  assert.equal(send.disabled, true);
+  await send.onclick();
+  assert.equal(calls.length, 2);
+  const review = document.querySelector('[data-reviewed]');
+  review.checked = true;
+  review.onchange();
+  assert.equal(send.disabled, false);
+  await send.onclick();
+  assert.equal(calls.at(-1).reviewed, true);
+  assert(document.body.textContent.includes('Versendet am'));
+});
+test('status prompt offers an explicit no-invoice action without calling the mail service', t => {
+  const document = mount(t);
+  let called = false;
+  promptNoShow(booking, {...booking, status: 'Storniert'}, {req() {called = true;}, notice() {}});
+  assert(document.querySelector('[data-yes]'));
+  document.querySelector('[data-no]').click();
+  assert.equal(document.querySelector('dialog'), null);
+  assert.equal(called, false);
+});

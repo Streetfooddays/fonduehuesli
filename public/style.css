@@ -32,3 +32,17 @@
 .excel-table td:has(>.reservation-mail-button){white-space:nowrap}.excel-table td:has(>.reservation-mail-button)>input{display:inline-block;width:calc(100% - 1.8rem)}.excel-table .reservation-mail-button{width:1.6rem;min-width:1.6rem;padding:.1rem}
 
 .offers-workspace-frame{width:100%;height:calc(100vh - 220px);min-height:780px;border:1px solid #dfd4bd;border-radius:12px;background:#fff}.wrap:has(.offers-workspace-frame){max-width:none}.wrap:has(.offers-workspace-frame)>.heading,.wrap:has(.offers-workspace-frame)>#overview{display:none}@media(max-width:700px){.offers-workspace-frame{min-height:900px}}
+
+.no-show-dialog { width: min(940px, calc(100vw - 32px)); max-height: 92vh; }
+.no-show-dialog textarea { min-height: 150px; }
+@media (max-width: 600px) {
+  .no-show-dialog .two { grid-template-columns: 1fr; }
+  .no-show-dialog .actions { align-items: stretch; }
+  .no-show-dialog .actions button { white-space: normal; min-height: 44px; }
+}
+.compact-day-table:has([data-no-show]) .col-actions { width: 9%; }
+.compact-day-table:has([data-no-show]) .col-remarks { width: 26%; }
+.compact-actions [data-no-show], .sheet-save-cell [data-no-show] {
+  display: block; max-width: 100%; min-width: 0; white-space: normal;
+  overflow-wrap: normal; margin-top: .35rem; padding: .35rem; font-size: .7rem;
+}

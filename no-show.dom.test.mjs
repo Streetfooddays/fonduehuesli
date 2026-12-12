@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseHTML} from 'linkedom';
 import {openNoShowDialog, promptNoShow} from './public/no-show.mjs';
+import {noShowMailPreview} from './server/no-show/mail-preview.mjs';
 import {noShowDefaults} from './public/no-show-core.mjs';
 
 function mount(t) {
@@ -34,6 +35,7 @@ test('opening and previewing never send, amount starts empty, and sending requir
     calls.push(body);
     if (body.action === 'prepare') invoice = {invoice_no: 'NS-TEST', revision: 2, state: 'draft', document: 'UERG',
       details: {...body.details, amount_cents: 4500}};
+    if (invoice) invoice.mail_preview = noShowMailPreview({...invoice, reservation_snapshot: booking});
     if (body.action === 'send') invoice = {...invoice, state: 'sent', sent_at: '2026-12-12T12:00:00Z'};
     return {invoice};
   };
@@ -44,6 +46,9 @@ test('opening and previewing never send, amount starts empty, and sending requir
   form.querySelector('[name=amount]').value = '45.00';
   await form.onsubmit({target: form, preventDefault() {}});
   assert.deepEqual(calls.map(call => call.action), ['get', 'prepare']);
+  assert.equal(document.querySelector('[data-mail-text]').textContent, invoice.mail_preview.text);
+  assert(document.querySelector('[data-mail-preview]').textContent.includes(invoice.mail_preview.subject));
+  assert(document.querySelector('[data-mail-preview]').textContent.includes(invoice.details.email));
   const send = document.querySelector('[data-send]');
   assert.equal(send.disabled, true);
   await send.onclick();

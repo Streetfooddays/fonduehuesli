@@ -57,7 +57,7 @@ export async function openNoShowDialog(booking, {req, notice}) {
       ${input('due_on', 'Zahlbar bis', 'date', 'required')}
       ${input('amount', 'Gesamtbetrag CHF (manuell)', 'text', 'required inputmode="decimal" placeholder="Betrag eingeben"')}
       </div><label>Rechnungstext<textarea name="explanation" rows="7" maxlength="700" required>${e(values.explanation)}</textarea></label>
-      <p data-feedback role="alert"></p><div class="actions"><button type="button" class="secondary" data-cancel>Abbrechen</button><button>PDF-Vorschau erstellen</button></div></form>`;
+      <p data-feedback role="alert"></p><div class="actions"><button type="button" class="secondary" data-cancel>Abbrechen</button><button>Mail- und PDF-Vorschau erstellen</button></div></form>`;
     bindClose();
     dialog.querySelector('[data-cancel]').onclick = close;
     dialog.querySelector('form').onsubmit = async event => {
@@ -81,12 +81,18 @@ export async function openNoShowDialog(booking, {req, notice}) {
     const bytes = Uint8Array.from(atob(invoice.document), character => character.charCodeAt(0));
     pdfURL = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
     const sent = invoice.state === 'sent';
-    const sendable = ['draft', 'failed'].includes(invoice.state);
+    const mail = invoice.mail_preview;
+    const sendable = ['draft', 'failed'].includes(invoice.state) && Boolean(mail);
     dialog.innerHTML = heading() + `<p><strong>${e(invoice.invoice_no)}</strong> · CHF ${(invoice.details.amount_cents / 100).toFixed(2)} · An ${e(invoice.details.email)}</p>
+      <section aria-label="Vollständige Mailvorschau" class="card" data-mail-preview>
+        <h3>Mailvorschau</h3>
+        ${mail ? `<dl><dt>Von</dt><dd>${e(mail.from)}</dd><dt>An</dt><dd>${e(mail.to)}</dd><dt>Betreff</dt><dd>${e(mail.subject)}</dd><dt>Anhang</dt><dd>${e(mail.attachment)}</dd></dl>
+        <div data-mail-text style="white-space:pre-wrap;overflow-wrap:anywhere">${e(mail.text)}</div>` : '<p role="alert">Mailvorschau fehlt. Bitte Rechnung erneut öffnen.</p>'}
+      </section>
       <p><a href="${pdfURL}" download="Rechnung-${e(invoice.invoice_no)}.pdf">Rechnung als PDF herunterladen</a></p>
       <iframe title="PDF-Vorschau No-Show-Rechnung" src="${pdfURL}" style="width:100%;height:48vh;border:1px solid #d6c5ae"></iframe>
       <p data-feedback role="status">${e(warning || (sent ? 'Versendet am ' + new Date(invoice.sent_at).toLocaleString('de-CH') : sendable ? '' : 'Versandstatus offen. Bitte vor einem weiteren Versand im Postfach prüfen.'))}</p>
-      ${sendable ? '<label class="check"><input type="checkbox" data-reviewed> Ich habe Nicht-Erscheinen, akzeptierten Reservationshinweis, Betrag und Empfänger geprüft.</label>' : ''}
+      ${sendable ? '<label class="check"><input type="checkbox" data-reviewed> Ich habe Nicht-Erscheinen, akzeptierten Reservationshinweis, Betrag, Empfänger und vollständigen Mailtext geprüft.</label>' : ''}
       <div class="actions"><button type="button" class="secondary" data-close-preview>Schliessen</button>
       ${['draft', 'failed'].includes(invoice.state) ? '<button type="button" class="secondary" data-edit-invoice>Rechnung bearbeiten</button>' : ''}
       ${sendable ? '<button type="button" data-send disabled>Rechnung per E-Mail senden</button>' : ''}</div>`;

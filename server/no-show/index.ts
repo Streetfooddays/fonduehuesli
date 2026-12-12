@@ -5,6 +5,7 @@ import {normalizeInvoice} from './validation.mjs';
 import {createInvoice} from './documents.mjs';
 import {MAILBOX, sendStackmail} from './smtp.ts';
 import {saveSentCopy} from './mail.ts';
+import {noShowMailPreview} from './mail-preview.mjs';
 
 const cors = {
   'Access-Control-Allow-Origin': 'https://fonduehuesli-reservationen.onrender.com',
@@ -24,7 +25,7 @@ async function rpc(name: string, args: unknown) {
   return checked(admin.rpc(name, args));
 }
 function response(row: any) {
-  return row ? {...row, created_by: undefined, reservation_snapshot: undefined} : null;
+  return row ? {...row, mail_preview: noShowMailPreview(row), created_by: undefined, reservation_snapshot: undefined} : null;
 }
 async function bookingFor(id: string) {
   const booking = await checked(admin.from('reservations').select('*').eq('id', id).maybeSingle());
@@ -77,13 +78,11 @@ Deno.serve(async request => {
       .eq('revision', row.revision).in('state', ['draft', 'failed']).select().maybeSingle());
     if (!claimed) throw Error('Der Versand wurde bereits gestartet. Bitte den Versandstatus im Postfach prüfen.');
     row = claimed;
+    const preview = noShowMailPreview(row);
     const message = {
-      from: 'Fonduehüsli Bülach <' + MAILBOX + '>', to: [row.details.email], reply_to: MAILBOX,
-      subject: 'No-Show-Rechnung ' + row.invoice_no + ' · Fonduehüsli Bülach',
-      text: 'Guten Tag\n\n' + row.details.explanation + '\n\nDie Rechnung ' + row.invoice_no +
-        ' für die Reservation vom ' + booking.date.split('-').reverse().join('.') +
-        ' über CHF ' + (row.details.amount_cents / 100).toFixed(2) + ' finden Sie im Anhang.\n\nFreundliche Grüsse\nFonduehüsli Bülach\nreservation@fonduehuesli.ch\n079 484 46 84',
-      attachments: [{filename: 'Rechnung-' + row.invoice_no + '.pdf', content: Buffer.from(row.document, 'base64')}],
+      from: preview.from, to: [preview.to], reply_to: MAILBOX,
+      subject: preview.subject, text: preview.text,
+      attachments: [{filename: preview.attachment, content: Buffer.from(row.document, 'base64')}],
     };
     let delivered;
     try {

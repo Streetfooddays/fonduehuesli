@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {canInvoiceNoShow, askNoShowAfterStatusChange, noShowDefaults, swissNow} from './public/no-show-core.mjs';
+import {noShowMailPreview} from './server/no-show/mail-preview.mjs';
 import {normalizeInvoice} from './server/no-show/validation.mjs';
 
 const booking = {id: 'booking-test', date: '2000-12-01', time: '18:00', people: 3,
@@ -16,6 +17,7 @@ const code = stripTypeScriptTypes(fs.readFileSync('server/no-show/index.ts', 'ut
 function setup({active = true, currentBooking = booking, failure = '', copyFails = false, holdSend = null} = {}) {
   let handler;
   let sent = 0;
+  let sentMessage;
   let invoice = {id: 'invoice-test', invoice_no: 'NS-1', reservation_id: booking.id,
     reservation_snapshot: booking, details: {...normalizeInvoice(details)}, state: 'draft',
     revision: 2, document: 'UERG', created_at: '2026-12-12T12:00:00Z'};
@@ -43,9 +45,9 @@ function setup({active = true, currentBooking = booking, failure = '', copyFails
     },
   };
   const sandbox = {
-    createClient: () => client, canInvoiceNoShow, swissNow, normalizeInvoice,
+    createClient: () => client, canInvoiceNoShow, swissNow, normalizeInvoice, noShowMailPreview,
     createInvoice: async () => 'UERG', MAILBOX: 'reservation@fonduehuesli.ch',
-    sendStackmail: async () => {sent++; if (holdSend) await holdSend; if (failure) throw Error(failure); return {id: '<test@example.invalid>'};},
+    sendStackmail: async message => {sentMessage = message; sent++; if (holdSend) await holdSend; if (failure) throw Error(failure); return {id: '<test@example.invalid>'};},
     saveSentCopy: async () => {if (copyFails) throw Error('IMAP unavailable'); return true;},
     Buffer, Response, Request, Date, Error, console: {error() {}},
     Deno: {env: {get: () => 'test'}, serve: callback => {handler = callback;}},
@@ -57,7 +59,7 @@ function setup({active = true, currentBooking = booking, failure = '', copyFails
       method: 'POST', headers: {authorization: 'Bearer ' + token},
       body: JSON.stringify({reservation_id: booking.id, ...body}),
     }));},
-    get sent() {return sent;}, get invoice() {return invoice;},
+    get sentMessage() {return sentMessage;}, get sent() {return sent;}, get invoice() {return invoice;},
   };
 }
 
@@ -120,4 +122,15 @@ test('failure to store a Sent copy preserves successful SMTP delivery', async ()
   assert.equal(result.invoice.state, 'sent');
   assert(result.warning.includes('Kopie'));
   assert.equal(app.sent, 1);
+});
+
+test('full mail preview exactly matches sent content and uses saved reservation date', async () => {
+  const app = setup({currentBooking: {...booking, date: '2000-12-02'}});
+  const preview = (await (await app.request({action: 'get'})).json()).invoice.mail_preview;
+  assert(preview.text.includes('01.12.2000'));
+  await app.request({action: 'send', reviewed: true, revision: 2});
+  assert.equal(app.sentMessage.text, preview.text);
+  assert.equal(app.sentMessage.subject, preview.subject);
+  assert.equal(app.sentMessage.to[0], preview.to);
+  assert.equal(app.sentMessage.attachments[0].filename, preview.attachment);
 });

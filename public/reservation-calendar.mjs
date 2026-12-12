@@ -56,3 +56,54 @@ export async function renderCalendarAdmin(root,{rpc,req,rows,onDate,notice,selec
 
 
 }
+
+// The daily list uses the same online time-block records and revision checks.
+export async function renderDayTimeBlocks(root,{date,req,rpc,notice}){
+ if(!root)return;
+ if(date<CALENDAR_FROM||date>CALENDAR_TO){root.innerHTML='';return;}
+ root.innerHTML='<p role="status">Zeitsperren werden geladen …</p>';
+ let blocks,availability;
+ try{[blocks,availability]=await Promise.all([
+  req('/rest/v1/reservation_time_blocks?select=date,time,blocked,revision&date=eq.'+encodeURIComponent(date)+'&order=time.asc'),
+  rpc('reservation_calendar',{p_from:date,p_to:date})
+ ]);}
+ catch(err){
+  if(!root.isConnected)return;
+  root.innerHTML=`<p class="error-text" role="alert">Zeitsperren konnten nicht geladen werden: ${e(err.message)}</p><button type="button" data-time-retry>Erneut laden</button>`;
+  root.querySelector('button').onclick=()=>renderDayTimeBlocks(root,{date,req,rpc,notice});return;
+ }
+ if(!root.isConnected)return;
+ const day=availability.find(a=>a.date===date);
+ const dayState=day&&!day.is_open?'Dieser Tag ist geschlossen. Einzelne Zeitfreigaben öffnen den Tag nicht.':day?.status==='red'?'Dieser Tag ist als ausgebucht gesperrt. Einzelne Zeitfreigaben öffnen den Tag nicht.':'';
+ const title=new Intl.DateTimeFormat('de-CH',{weekday:'long',day:'2-digit',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'));
+ root.innerHTML=`<section class="calendar-time-editor" aria-label="Zeiten sperren für ${e(date)}">
+  <div class="calendar-editor-heading"><div><p class="eyebrow">ZEITEN SPERREN</p><h3>${e(title)}</h3></div><span class="calendar-editor-count" data-time-count></span></div>
+  <p>Uhrzeit anklicken, um sie online zu sperren oder wieder freizugeben. Bestehende Reservationen bleiben erhalten.</p>
+  ${dayState?`<p class="calendar-day-state">${e(dayState)}</p>`:''}
+  <div class="calendar-time-buttons">${ARRIVAL_TIMES.map(time=>{
+   const blocked=blocks.some(b=>b.time===time&&b.blocked);
+   return `<button type="button" class="calendar-time ${blocked?'is-blocked':''}" data-day-time="${time}" aria-pressed="${blocked}" aria-label="${time} Uhr am ${date} ${blocked?'freigeben':'sperren'}"><span>${time}</span><small>${blocked?'Gesperrt':'Nicht gesperrt'}</small></button>`;
+  }).join('')}</div>
+  <p class="calendar-time-feedback" role="status" data-time-feedback></p>
+  <small>«Nicht gesperrt» bedeutet: keine manuelle Zeitsperre. Tagesöffnung und Kapazitätsregeln gelten weiterhin.</small>
+ </section>`;
+ const updateCount=()=>{root.querySelector('[data-time-count]').textContent=`${blocks.filter(b=>b.blocked).length} von ${ARRIVAL_TIMES.length} Zeiten gesperrt`;};updateCount();
+ let saving=false;
+ root.querySelectorAll('[data-day-time]').forEach(button=>button.onclick=async()=>{
+  if(saving)return;
+  const time=button.dataset.dayTime,old=blocks.find(b=>b.time===time)||{blocked:false,revision:0};
+  const controls=[...root.querySelectorAll('[data-day-time]')],feedback=root.querySelector('[data-time-feedback]');
+  saving=true;controls.forEach(b=>b.disabled=true);feedback.textContent='Wird gespeichert …';feedback.setAttribute('role','status');
+  try{
+   const saved=await rpc('save_calendar_time_block',{p:{date,time,blocked:!old.blocked,revision:old.revision}});
+   if(!root.isConnected)return;
+   blocks=blocks.filter(b=>b.time!==time).concat(saved);
+   button.setAttribute('aria-pressed',String(saved.blocked));button.setAttribute('aria-label',`${time} Uhr am ${date} ${saved.blocked?'freigeben':'sperren'}`);
+   button.classList.toggle('is-blocked',saved.blocked);button.querySelector('small').textContent=saved.blocked?'Gesperrt':'Nicht gesperrt';updateCount();
+   feedback.textContent=saved.blocked?`${time} Uhr online gesperrt`:`${time} Uhr wieder freigegeben · übrige Verfügbarkeitsregeln gelten weiterhin`;
+  }catch(err){
+   if(!root.isConnected)return;
+   feedback.textContent='Nicht gespeichert · bitte aktualisieren';feedback.setAttribute('role','alert');notice(err.message);
+  }finally{saving=false;controls.forEach(b=>b.disabled=false);}
+ });
+}

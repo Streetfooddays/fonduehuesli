@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {parseHTML} from 'linkedom';
-import {beforeSwissNoon,calendarColor,calendarPeople,renderCalendarAdmin} from './public/reservation-calendar.mjs';
+import {beforeSwissNoon,calendarColor,calendarPeople,renderCalendarAdmin,renderDayTimeBlocks} from './public/reservation-calendar.mjs';
 test('capacity thresholds and every manual color',()=>{
  for(const [n,color] of [[0,'green'],[100,'green'],[101,'orange'],[140,'orange'],[141,'orange'],[500,'orange']])assert.equal(calendarColor(n),color);
  for(const color of ['green','orange','red'])assert.equal(calendarColor(200,color),color);
@@ -168,4 +168,36 @@ test('31 December opens the exclusive New Year menu and other dates do not',asyn
  assert(menu.textContent.includes('ausschliesslich das Silvestermenü'));for(const dish of ['Apéro','Amuse Bouche','Nüsslisalat','Fondue à Discrétion','Dessert-Trio Surprise'])assert(menu.textContent.includes(dish));
  assert.equal(menu.getAttribute('aria-labelledby'),'fh-new-year-title');menu.querySelector('.fh-close').click();assert(!menu.open);
  d.querySelector('[data-fh-calendar]').click();await tick();x.setAPI([{date:'2026-12-31',status:'red',is_open:true,bookable:false}]);d.querySelector('[data-date="2026-12-31"]').click();await tick();assert(!menu.open);assert(d.querySelector('#fh-date-dialog').open);
+});
+
+test('daily view blocks and releases the selected day, persists revisions and keeps failed changes unchanged',async()=>{
+ const {document}=parseHTML('<div id="root"></div>'),root=document.querySelector('#root'),calls=[],notices=[];
+ let fail=false;
+ await renderDayTimeBlocks(root,{date:'2027-01-02',notice:m=>notices.push(m),req:async()=>[{date:'2027-01-02',time:'18:00',blocked:true,revision:3}],rpc:async(name,args)=>{
+  calls.push([name,args]);
+  if(name==='reservation_calendar')return [{date:'2027-01-02',is_open:false,status:'red'}];
+  if(fail)throw Error('Konflikt');
+  return {...args.p,revision:args.p.revision+1};
+ }});
+ assert.equal(root.querySelectorAll('[data-day-time]').length,10);
+ assert(root.textContent.includes('Samstag, 02. Januar 2027'));
+ assert(root.textContent.includes('Dieser Tag ist geschlossen'));
+ const button=root.querySelector('[data-day-time="18:00"]');
+ assert.equal(button.getAttribute('aria-pressed'),'true');
+ await button.onclick();
+ assert.deepEqual(calls.at(-1),['save_calendar_time_block',{p:{date:'2027-01-02',time:'18:00',blocked:false,revision:3}}]);
+ assert.equal(button.getAttribute('aria-pressed'),'false');
+ await button.onclick();assert.equal(calls.at(-1)[1].p.revision,4);assert.equal(button.getAttribute('aria-pressed'),'true');
+ fail=true;await button.onclick();assert.equal(button.getAttribute('aria-pressed'),'true');assert.equal(button.disabled,false);assert.deepEqual(notices,['Konflikt']);
+ assert(root.querySelector('[data-time-feedback]').textContent.includes('Nicht gespeichert'));
+});
+test('daily time blocks do not render stale data after switching dates and can retry loading',async()=>{
+ const {document}=parseHTML('<div id="root"></div>'),root=document.querySelector('#root');
+ let release;
+ const deferred=new Promise(r=>release=r);
+ const pending=renderDayTimeBlocks(root,{date:'2027-01-02',req:async()=>deferred,rpc:async()=>[],notice(){}});
+ root.remove();release([]);await pending;assert.equal(root.querySelector('[data-day-time]'),null);
+ document.append(root);let failed=true;
+ await renderDayTimeBlocks(root,{date:'2027-01-02',req:async()=>{if(failed)throw Error('Netzwerk');return [];},rpc:async()=>[],notice(){}});
+ assert(root.querySelector('[data-time-retry]'));failed=false;await root.querySelector('button').onclick();assert.equal(root.querySelectorAll('[data-day-time]').length,10);
 });

@@ -83,6 +83,18 @@ export async function openNoShowDialog(booking, {req, notice}) {
     const sent = invoice.state === 'sent';
     const mail = invoice.mail_preview;
     const sendable = ['draft', 'failed'].includes(invoice.state) && Boolean(mail);
+    if(sent){
+      dialog.innerHTML=heading()+`<section class="card" role="status" data-sent-confirmation tabindex="-1">
+        <h3>No-Show-Rechnung versendet</h3>
+        <p><strong>${e(invoice.invoice_no)}</strong> · CHF ${(invoice.details.amount_cents/100).toFixed(2)}</p>
+        <p>An: <strong>${e(invoice.details.email)}</strong><br>Versendet am ${e(new Intl.DateTimeFormat('de-CH',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Zurich'}).format(new Date(invoice.sent_at)))}</p>
+        <p>Die Nachricht wurde vom Mailserver zum Versand angenommen.</p>
+        ${warning?`<p role="alert">${e(warning)}</p>`:''}
+        <p><a href="${pdfURL}" download="Rechnung-${e(invoice.invoice_no)}.pdf">Versendete Rechnung herunterladen</a></p>
+      </section><div class="actions"><button type="button" data-close-preview>Schliessen</button></div>`;
+      bindClose();dialog.querySelector('[data-close-preview]').onclick=close;
+      dialog.scrollTop=0;dialog.querySelector('[data-sent-confirmation]').focus();return;
+    }
     dialog.innerHTML = heading() + `<p><strong>${e(invoice.invoice_no)}</strong> · CHF ${(invoice.details.amount_cents / 100).toFixed(2)} · An ${e(invoice.details.email)}</p>
       <section aria-label="Vollständige Mailvorschau" class="card" data-mail-preview>
         <h3>Mailvorschau</h3>
@@ -117,7 +129,7 @@ export async function openNoShowDialog(booking, {req, notice}) {
         notice('No-Show-Rechnung versendet.');
       } catch (error) {
         if (disposed) return;
-        try {invoice = (await call({action: 'get'})).invoice; preview(error.message);}
+        try {invoice = (await call({action: 'get'})).invoice; preview(invoice.state === 'sent' ? '' : error.message);}
         catch {feedback(error.message + ' Bitte die Rechnung erneut öffnen und den Versandstatus prüfen.');}
       } finally {
         busy = false;

@@ -23,7 +23,7 @@ test('voting poster is clickable through the final Swiss minute and absent after
  const {automaticMessage}=await import('./server/resend-mail/automatic-core.mjs');
  const server=await import('./server/confirmation-mail/confirmation-core.mjs');
  const webhook=await import('./server/resend-mail/confirmation-core.mjs');
- for(const [now,active] of [['2026-11-20T07:00:00+01:00',true],['2026-11-29T23:59:59.999+01:00',true],['2026-11-30T00:00:00+01:00',false],['2027-01-01T00:00:00+01:00',false]]){
+ for(const [now,active] of [['2026-11-29T23:59:59.999+01:00',false],['2026-12-05T23:59:59.999+01:00',false],['2026-12-06T00:00:00+01:00',true],['2026-12-15T12:00:00+01:00',true],['2026-12-18T23:59:59.999+01:00',true],['2026-12-19T00:00:00+01:00',false],['2027-01-01T00:00:00+01:00',false]]){
   const manual=confirmationMessage({reservation:booking,now});
   assert.deepEqual(server.confirmationMessage({reservation:booking,now}),manual);
   assert.deepEqual(webhook.confirmationMessage({reservation:booking,now}),manual);
@@ -32,6 +32,9 @@ test('voting poster is clickable through the final Swiss minute and absent after
    assert.equal(message.html.includes(`<img src="${VOTING_IMAGE}"`),active);
    assert.equal(message.text.includes(VOTING_URL),active);
    assert(message.html.includes('/mail-banner.png'));
+   assert(!message.html.includes('byqykf5'));
+   assert(!message.html.includes('29. November'));
+   if(active){assert(message.html.includes('Wir sind im Blick-Finale!'));assert(message.text.includes('18. Dezember 2026'));}
   }
  }
 });

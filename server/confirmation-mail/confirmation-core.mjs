@@ -2,13 +2,15 @@ export const DEFAULT_BODY='Vielen Dank für deine Reservation, welche wir dir ge
 export const DEFAULT_SIGNATURE='Liebe Grüsse\n\nSabrina\n\nFonduehüsli ein Projekt von\nSOO! Event & Catering GmbH\nTrottenstrasse 20\n8180 Bülach\n079/484 46 84';
 export const FROM='Fonduehüsli Bülach <reservation@fonduehuesli.ch>';
 export const BANNER='https://fonduehuesli-reservationen.onrender.com/mail-banner.png';
-// Midnight after 29 November in Switzerland; the entire final minute is included.
-export const VOTING_END=Date.parse('2026-11-30T00:00:00+01:00');
-export const VOTING_URL='https://www.blick.ch/community/hier-gibt-es-die-20-besten-fondues-der-schweiz/byqykf5';
-export const VOTING_IMAGE='https://fonduehuesli-reservationen.onrender.com/blick-abstimmung-2026.png';
+// Final voting is active through 18 December, 23:59:59 Swiss time.
+export const VOTING_START=Date.parse('2026-12-06T00:00:00+01:00');
+export const VOTING_END=Date.parse('2026-12-19T00:00:00+01:00');
+export const VOTING_URL='https://www.blick.ch/community/blick-check-stimme-jetzt-fuer-dein-lieblings-fondue/6b3ve17';
+export const VOTING_IMAGE='https://fonduehuesli-reservationen.onrender.com/newsletter-images/blick-finale-reto-sven.webp';
 export function votingCampaign(now=new Date()){
- if(!(new Date(now).getTime()<VOTING_END))return {text:'',html:''};
- return {text:`Deine Stimme bringt uns ins Finale! Stimme bis 29. November 2026 fürs Fonduehüsli Bülach ab: ${VOTING_URL}`,html:`<a href="${VOTING_URL}" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:24px"><img src="${VOTING_IMAGE}" width="578" alt="Deine Stimme bringt uns ins Finale! Hier klicken und bis 29. November 2026 fürs Fonduehüsli Bülach abstimmen." style="display:block;width:100%;max-width:578px;height:auto;border:0"></a>`};
+ const timestamp=new Date(now).getTime();
+ if(!(timestamp>=VOTING_START&&timestamp<VOTING_END))return {text:'',html:''};
+ return {text:`Wir sind im Finale! Stimme bis 18. Dezember 2026 fürs Fonduehüsli Bülach ab: ${VOTING_URL}`,html:`<div style="margin-top:24px;padding:20px;background:#fbf7ef;border:1px solid #e5d9c9;border-radius:10px"><h2 style="font:700 25px Arial,sans-serif;margin:0 0 12px;color:#6f4127">Wir sind im Blick-Finale!</h2><p style="margin:0 0 16px;line-height:1.5">Hilf mit deiner Stimme mit – bis 18. Dezember 2026.</p><a href="${VOTING_URL}" target="_blank" rel="noopener noreferrer" style="display:block"><img src="${VOTING_IMAGE}" width="578" alt="Reto und Sven im Fonduehüsli Bülach. Hier klicken und im Blick-Finale bis 18. Dezember 2026 abstimmen." style="display:block;width:100%;max-width:578px;height:auto;border:0"></a><p style="margin:18px 0 0"><a href="${VOTING_URL}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 20px;background:#b52829;color:#ffffff;font:bold 18px Arial,sans-serif;text-decoration:none;border-radius:6px">Jetzt fürs Fonduehüsli abstimmen</a></p></div>`};
 }
 const female=new Set('sybille sibylle sabrina sandra susanne susanna nicole monika monique claudia karin corinne corina brigitte barbara andrea anna anne maria marie ursula ruth elisabeth christine christina stephanie stefanie daniela manuela petra renate sonja tanja katrin beatrice regina verena heidi irene silvia sylvia carmen simone eveline evelyn sarah sara laura lisa lea leonie julia sophia sofia emma nina nora lena mia eva ines nadine melanie jessica michelle francesca giulia valentina'.split(' '));
 const male=new Set('oliver hans peter thomas daniel markus marcus marco marc michael stefan stephan andreas martin patrick pascal christian christoph urs reto beat roger roland bruno walter werner kurt paul robert philipp lukas lucas luca jan jonas noah leon david simon samuel fabian florian benjamin dominik matthias mathias alexander sebastian raphael rafael manuel marcel josef johann heinz erich alfred adrian'.split(' '));

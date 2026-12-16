@@ -31,7 +31,7 @@ test('verified Weebly reservation receipts are independent of confirmation and u
  const receipt=reservationReceipt(mail,parsed,Date.parse('2026-12-07T09:01:00Z'));
  assert.deepEqual(receipt.to,['gast@example.invalid']);
  assert.match(receipt.text,/Eine Bestätigung senden wir dir innert 24 Stunden zu\./);
- assert.match(receipt.html,/6b3ve17/);
+ assert.doesNotMatch(receipt.html+receipt.text,/blick\.ch|6b3ve17/i);
  assert.doesNotMatch(reservationReceipt({...mail,created_at:'2026-12-19T00:01:00+01:00',headers:{...mail.headers,date:'Sat, 19 Dec 2026 00:01:00 +0100'}},parsed,Date.parse('2026-12-19T00:02:00+01:00')).html,/6b3ve17/);
  for(const substituted of [{subject:'Neue Formulareingabe: Kontaktformular Fonduehuesli'},{from:'no-reply@other.invalid'},{headers:{...mail.headers,'authentication-results':'forged.invalid; dmarc=pass header.from=weebly.com'}},{headers:{...mail.headers,'reply-to':'other@example.invalid'}}]){
   assert.equal(reservationReceipt({...mail,...substituted},parsed,Date.parse('2026-12-07T09:01:00Z')),null);

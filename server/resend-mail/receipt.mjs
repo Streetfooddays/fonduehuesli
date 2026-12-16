@@ -6,8 +6,6 @@ const FORM_SUBJECTS = new Set([
   'neue formulareingabe: reservierung silvester 2024',
   'neue formulareingabe: gruppenreservation',
 ]);
-const VOTING_URL = 'https://www.blick.ch/community/blick-check-stimme-jetzt-fuer-dein-lieblings-fondue/6b3ve17';
-const VOTING_END = Date.parse('2026-12-19T00:00:00+01:00');
 const RECEIPTS_START = Date.parse('2026-12-07T07:08:18Z');
 // Keep all webhook retries inside Resend's 24-hour idempotency window.
 const MAX_RECEIPT_AGE = 12 * 60 * 60 * 1000;
@@ -48,15 +46,13 @@ export function reservationReceipt(mail, parsed, now = Date.now()) {
       parsed.issues.some(issue => /Mehrere Angaben: (?:e-mail|email|mailadresse)|Mailtext gekürzt/i.test(issue))) return null;
 
   const thanks = 'Vielen Dank für deine Reservation. Eine Bestätigung senden wir dir innert 24 Stunden zu.';
-  const voting = received < VOTING_END;
-  const invitation = 'Wir stehen im Finale des Blick Checks! Stimme jetzt fürs Fonduehüsli Bülach ab.';
   return {
     from: FROM,
     to: [recipient],
     reply_to: 'reservation@fonduehuesli.ch',
     subject: 'Deine Reservationsanfrage ist eingegangen',
-    text: thanks + (voting ? '\n\n' + invitation + '\n' + VOTING_URL : '') + '\n\nLiebe Grüsse\nDein Fonduehüsli-Team',
-    html: '<p>' + thanks + '</p>' + (voting ? '<p>' + invitation + ' <a href="' + VOTING_URL + '">Jetzt auf Blick abstimmen</a></p>' : '') + '<p>Liebe Grüsse<br>Dein Fonduehüsli-Team</p>',
+    text: thanks + '\n\nLiebe Grüsse\nDein Fonduehüsli-Team',
+    html: '<p>' + thanks + '</p><p>Liebe Grüsse<br>Dein Fonduehüsli-Team</p>',
     headers: {'Auto-Submitted': 'auto-generated'},
   };
 }

@@ -17,6 +17,12 @@
 .voucher-history { margin-top: 24px; }
 .voucher-history-row { padding: 10px 0; border-top: 1px solid #e2d8cf; }
 .voucher-history-row span { display: block; }
+.voucher-history-info { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.voucher-history-state { display: grid; gap: 6px; }
+.voucher-history-state .check { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 36px; }
+.voucher-history-state input { width: 20px; height: 20px; flex: 0 0 auto; }
+.voucher-history-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.voucher-delete { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
 @media (max-width: 680px) {
   .voucher-fields, .voucher-pdfs { grid-template-columns: minmax(0, 1fr); }
 }
@@ -31,3 +37,4 @@
 [data-voucher-receipt] dt { font-weight: 700; }
 [data-voucher-receipt] dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 500px) { [data-voucher-receipt] dl { grid-template-columns: 1fr; } }
+

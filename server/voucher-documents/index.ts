@@ -13,7 +13,7 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
   auth: {persistSession: false, autoRefreshToken: false},
 });
 const table = () => admin.from('voucher_documents');
-const summaryFields = 'id,voucher_no,invoice_no,issued_on,due_on,name,email,amount_cents,quantity,voucher_numbers,reply_subject,reply_text,sent_at,first_send_attempt';
+const summaryFields = 'id,voucher_no,invoice_no,issued_on,due_on,name,email,amount_cents,quantity,voucher_numbers,reply_subject,reply_text,sent_at,first_send_attempt,paid_at,redeemed_numbers,deleted_at,status_revision';
 const from = 'Fonduehüsli Bülach <reservation@fonduehuesli.ch>';
 
 async function checked(request: any) {
@@ -64,6 +64,7 @@ async function finishDelivery(id: string, resendId: string | null = null) {
 }
 
 async function sendVoucher(row: any, requestedReply: unknown) {
+  if (row.deleted_at) return answer({error: 'Gelöschten Gutschein zuerst wiederherstellen.'}, 409);
   if (row.sent_at) return finishDelivery(row.id);
   if (row.mail_id) {
     const mail = await checked(admin.from('mail_inbox').select('voucher_sent_at').eq('id', row.mail_id).maybeSingle());
@@ -137,11 +138,13 @@ Deno.serve(async (req: Request) => {
       return answer({items: records.slice(0, pageSize), next_offset: records.length > pageSize ? offset + pageSize : null});
     }
     if (body.action === 'list') {
-      const list = await checked(table().select(summaryFields)
+      let query = table().select(summaryFields);
+      query = body.deleted === true ? query.not('deleted_at', 'is', null) : query.is('deleted_at', null);
+      const list = await checked(query
         .order('issued_on', {ascending: false}).order('serial', {ascending: false}).limit(100));
       return answer(list);
     }
-    if (!['create', 'preview', 'send'].includes(body.action) ||
+    if (!['create', 'preview', 'send', 'status'].includes(body.action) ||
         typeof body.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) {
       return answer({error: 'Aktion prüfen.'}, 400);
     }
@@ -160,10 +163,37 @@ Deno.serve(async (req: Request) => {
         if (mail.voucher_sent_at) return answer({error: 'Für diese Anfrage wurde bereits ein Gutschein versendet.'}, 409);
       }
       const row = await checked(admin.rpc('issue_voucher', {p_id: body.id, p_user: user.id, p_data: fields, p_mail_id: mailId}));
+      if (row.deleted_at) return answer({error: 'Gelöschten Gutschein zuerst wiederherstellen.'}, 409);
       return answer(preview(await ensureDocuments(row)));
     }
     const row = await lookup(body.id);
     if (!row) return answer({error: 'Gutschein nicht gefunden.'}, 404);
+    if (body.action === 'status') {
+      if (!Number.isSafeInteger(body.revision) || body.revision < 0) return answer({error: 'Gutschein bitte neu laden.'}, 400);
+      if (body.revision !== row.status_revision) return answer({error: 'Der Gutschein wurde inzwischen geändert. Bitte neu laden.'}, 409);
+      const patch: any = {status_revision: row.status_revision + 1, status_updated_at: new Date().toISOString(), status_updated_by: user.id};
+      const keys = ['paid', 'redeemed_numbers', 'deleted'].filter(key => Object.hasOwn(body, key));
+      if (!keys.length || (keys.includes('deleted') && keys.length > 1)) return answer({error: 'Statusänderung prüfen.'}, 400);
+      if (row.deleted_at && !keys.includes('deleted')) return answer({error: 'Gelöschten Gutschein zuerst wiederherstellen.'}, 409);
+      if (keys.includes('paid')) {
+        if (typeof body.paid !== 'boolean') return answer({error: 'Zahlungsstatus prüfen.'}, 400);
+        patch.paid_at = body.paid ? row.paid_at || new Date().toISOString() : null;
+      }
+      if (keys.includes('redeemed_numbers')) {
+        const validNumbers = row.voucher_numbers?.length ? row.voucher_numbers : [row.voucher_no];
+        if (!Array.isArray(body.redeemed_numbers) || body.redeemed_numbers.length > validNumbers.length ||
+          body.redeemed_numbers.some((number: unknown) => typeof number !== 'string' || !validNumbers.includes(number)) ||
+          new Set(body.redeemed_numbers).size !== body.redeemed_numbers.length) return answer({error: 'Gutscheinnummer prüfen.'}, 400);
+        patch.redeemed_numbers = body.redeemed_numbers;
+      }
+      if (keys.includes('deleted')) {
+        if (typeof body.deleted !== 'boolean') return answer({error: 'Löschstatus prüfen.'}, 400);
+        patch.deleted_at = body.deleted ? row.deleted_at || new Date().toISOString() : null;
+      }
+      const saved = await checked(table().update(patch).eq('id', row.id).eq('status_revision', body.revision).select(summaryFields).maybeSingle());
+      if (!saved) return answer({error: 'Der Gutschein wurde inzwischen geändert. Bitte neu laden.'}, 409);
+      return answer(preview(saved));
+    }
     if (body.action === 'send') return await sendVoucher(row, body.reply);
     const saved = await ensureDocuments(row);
     return answer(body.include_message === true && saved.sent_at
@@ -174,3 +204,4 @@ Deno.serve(async (req: Request) => {
     return answer({error: 'Die Aktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.'}, 500);
   }
 });
+

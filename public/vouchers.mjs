@@ -1,4 +1,4 @@
-import {voucherQuantity, voucherTotalCents, voucherNumberLabel, voucherReply} from './voucher-mail.mjs';
+import {voucherQuantity, voucherTotalCents, voucherNumberLabel, voucherNumbers, voucherReply} from './voucher-mail.mjs';
 import {guest, escapeHTML as e} from './core.mjs';
 
 const currency = new Intl.NumberFormat('de-CH', {style: 'currency', currency: 'CHF'});
@@ -83,6 +83,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
     <section data-voucher-preview hidden></section>
     ${inDialog ? '' : `<section class="voucher-history">
       <h3>Zuletzt erstellte Gutscheine</h3>
+      <label class="check"><input type="checkbox" data-voucher-deleted>Gelöschte Gutscheine anzeigen</label>
       <div data-voucher-history aria-live="polite"></div>
     </section>`}
   </section>`;
@@ -96,6 +97,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
   const receipt = root.querySelector('[data-voucher-receipt]');
   const orderComment = root.querySelector('.voucher-order-comment');
   const history = root.querySelector('[data-voucher-history]');
+  const deletedFilter = root.querySelector('[data-voucher-deleted]');
   const fields = form.querySelector('fieldset');
   const submit = form.querySelector('button');
   const request = body => req('/functions/v1/voucher-documents', {method: 'POST', body});
@@ -261,16 +263,23 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
   async function refreshHistory() {
     if (!history || disposed) return;
     try {
-      const rows = await request({action: 'list'});
+      const rows = await request({action: 'list', deleted: !!deletedFilter?.checked});
       if (disposed) return;
       if (!rows.length) {
-        history.textContent = 'Hier erscheinen die erstellten Gutscheine.';
+        history.textContent = deletedFilter?.checked ? 'Keine gelöschten Gutscheine.' : 'Hier erscheinen die erstellten Gutscheine.';
         return;
       }
       history.innerHTML = rows.map(row => `<div class="voucher-history-row">
-        <div><strong>${e(row.voucher_no)} · ${e(row.name)}</strong>
+        <div class="voucher-history-info"><strong>${e(voucherNumberLabel(row))} · ${e(row.name)}</strong>
         <span>${e(date(row.issued_on))} · ${voucherQuantity(row)} × ${e(amount(row.amount_cents))} · Total ${e(amount(voucherTotalCents(row)))} · ${e(status(row))}</span></div>
+        <div class="voucher-history-state">
+          <label class="check"><input type="checkbox" data-voucher-paid="${e(row.id)}" ${row.paid_at ? 'checked' : ''} ${busy || row.deleted_at ? 'disabled' : ''}>Bezahlt</label>
+          ${voucherNumbers(row).map(number => `<label class="check"><input type="checkbox" data-voucher-redeemed="${e(row.id)}" data-voucher-number="${e(number)}" ${row.redeemed_numbers?.includes(number) ? 'checked' : ''} ${busy || row.deleted_at ? 'disabled' : ''}>Eingelöst${voucherQuantity(row) > 1 ? ' · ' + e(number) : ''}</label>`).join('')}
+        </div>
+        <div class="voucher-history-actions">
         <button type="button" class="secondary small" data-voucher-open="${e(row.id)}" ${busy ? 'disabled' : ''}>${row.sent_at ? 'Versandbestätigung' : 'Ansehen'}</button>
+        ${row.deleted_at ? `<button type="button" class="secondary small" data-voucher-restore="${e(row.id)}">Wiederherstellen</button>` : `<button type="button" class="danger small voucher-delete" data-voucher-delete="${e(row.id)}" aria-label="Gutschein ${e(voucherNumberLabel(row))} löschen" title="Gutschein löschen"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>`}
+        </div>
       </div>`).join('');
       history.querySelectorAll('[data-voucher-open]').forEach(button => {
         const row = rows.find(item => item.id === button.dataset.voucherOpen);
@@ -282,6 +291,40 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
           }
         });
       });
+      const update = async (row, patch) => {
+        try {
+          await request({action: 'status', id: row.id, revision: row.status_revision ?? 0, ...patch});
+          await refreshHistory();
+          showMessage('Gutscheinstatus gespeichert.');
+        } catch (error) {
+          await refreshHistory();
+          throw error;
+        }
+      };
+      history.querySelectorAll('[data-voucher-paid]').forEach(input => {
+        const row = rows.find(item => item.id === input.dataset.voucherPaid);
+        input.onchange = () => run(() => update(row, {paid: input.checked}));
+      });
+      history.querySelectorAll('[data-voucher-redeemed]').forEach(input => {
+        const row = rows.find(item => item.id === input.dataset.voucherRedeemed);
+        input.onchange = () => {
+          const numbers = new Set(row.redeemed_numbers || []);
+          if (input.checked) numbers.add(input.dataset.voucherNumber);
+          else numbers.delete(input.dataset.voucherNumber);
+          void run(() => update(row, {redeemed_numbers: [...numbers]}));
+        };
+      });
+      history.querySelectorAll('[data-voucher-delete]').forEach(button => {
+        const row = rows.find(item => item.id === button.dataset.voucherDelete);
+        button.onclick = () => {
+          if (busy || !window.confirm('Gutschein ' + voucherNumberLabel(row) + ' von ' + row.name + ' löschen? Du kannst ihn unter «Gelöschte Gutscheine anzeigen» wiederherstellen.')) return;
+          void run(() => update(row, {deleted: true}));
+        };
+      });
+      history.querySelectorAll('[data-voucher-restore]').forEach(button => {
+        const row = rows.find(item => item.id === button.dataset.voucherRestore);
+        button.onclick = () => run(() => update(row, {deleted: false}));
+      });
     } catch (error) {
       if (!disposed) history.textContent = error.message;
     }
@@ -292,6 +335,8 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
     submit.disabled = on;
     fields.disabled = on;
     history?.querySelectorAll('button').forEach(button => {button.disabled = on;});
+    history?.querySelectorAll('input').forEach(input => {input.disabled = on || !!deletedFilter?.checked;});
+    if (deletedFilter) deletedFilter.disabled = on;
     receipt.querySelectorAll('button').forEach(button => {button.disabled = on;});
     preview.querySelectorAll('[data-voucher-send], [data-voucher-reply-submit]').forEach(button => {button.disabled = on || !!opened?.sent_at;});
     preview.querySelectorAll('[data-voucher-reply] input,[data-voucher-reply] textarea').forEach(field => {field.disabled = on;});
@@ -328,6 +373,7 @@ export function renderVouchers(root, {req, initialFields = {}, inDialog = false,
   };
   if (sentVoucher) showPreview(sentVoucher, false);
   else void refreshHistory();
+  if (deletedFilter) deletedFilter.onchange = () => run(refreshHistory);
   return () => {disposed = true; releaseLinks();};
 }
 
@@ -395,3 +441,4 @@ export function renderSentVoucherMail(root, {req, onOpen}) {
   details.ontoggle = () => { if (details.open && !started) void loadPage(); };
   more.onclick = () => void loadPage();
 }
+

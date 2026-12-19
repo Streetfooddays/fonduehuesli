@@ -106,7 +106,35 @@ function renderLoadError(error){
  $('#logout-after-load-error').onclick=async()=>{try{await req('/auth/v1/logout',{method:'POST'});}catch{}clear();renderAuth();};
 }
 
-async function load(timeoutMs=20000){const read=path=>req(path,{timeoutMs});const result=await Promise.all([read('/rest/v1/reservations?select=*&deleted_at=is.null&order=date.asc,time.asc&limit=10000'),read('/rest/v1/reservation_days?select=*&order=date.asc'),read('/rest/v1/mail_inbox?select=id,sender,subject,draft,issues,state,reservation_id,received_at,followup_note,voucher_sent_at&order=received_at.desc&limit=1000'),read('/rest/v1/mail_outbox?select=id,reservation_id,mail_id,recipient,subject,state,created,sent_at,last_error&order=created.desc&limit=10000'),read('/rest/v1/mail_confirmation_settings?select=body,signature,subject&id=eq.true'),read('/rest/v1/floor_plan_layouts?select=date,positions,revision'),read('/rest/v1/mail_replies?select=id,mail_id,recipient,subject,state,created,sent_at,last_error&order=created.desc&limit=10000')]);rows=result[0];days=result[1];inbox=result[2];outbox=result[3];mailSettings=result[4][0]||mailSettings;floorLayouts=result[5];replyOutbox=result[6];setFloorLayouts(floorLayouts);reservationMailLinks=reservationMailIndex(rows,inbox,outbox,replyOutbox);}
+// The Data API can cap each response below the requested limit. Keep reading until
+// an empty page, using a unique order for every collection so equal timestamps
+// cannot change the page boundaries. Only publish the new state after all pages load.
+async function readAllPages(read,path){
+ const result=[],seen=new Set(),pageSize=1000;
+ for(let offset=0;;){
+  const page=await read(path+'&limit='+pageSize+'&offset='+offset);
+  if(!Array.isArray(page))throw Error('Die Daten konnten nicht vollständig geladen werden. Bitte erneut laden.');
+  if(!page.length)return result;
+  for(const row of page){
+   if(seen.has(row.id))throw Error('Die Daten wurden während des Ladens verändert. Bitte erneut laden.');
+   seen.add(row.id);result.push(row);
+  }
+  offset+=page.length;
+ }
+}
+async function load(timeoutMs=20000){
+ const read=path=>req(path,{timeoutMs}),readAll=path=>readAllPages(read,path);
+ const result=await Promise.all([
+  readAll('/rest/v1/reservations?select=*&deleted_at=is.null&order=date.asc,time.asc,id.asc'),
+  read('/rest/v1/reservation_days?select=*&order=date.asc'),
+  readAll('/rest/v1/mail_inbox?select=id,sender,subject,draft,issues,state,reservation_id,received_at,followup_note,voucher_sent_at&order=received_at.desc,id.asc'),
+  readAll('/rest/v1/mail_outbox?select=id,reservation_id,mail_id,recipient,subject,state,created,sent_at,last_error&order=created.desc,id.asc'),
+  read('/rest/v1/mail_confirmation_settings?select=body,signature,subject&id=eq.true'),
+  read('/rest/v1/floor_plan_layouts?select=date,positions,revision'),
+  readAll('/rest/v1/mail_replies?select=id,mail_id,recipient,subject,state,created,sent_at,last_error&order=created.desc,id.asc')
+ ]);
+ rows=result[0];days=result[1];inbox=result[2];outbox=result[3];mailSettings=result[4][0]||mailSettings;floorLayouts=result[5];replyOutbox=result[6];setFloorLayouts(floorLayouts);reservationMailLinks=reservationMailIndex(rows,inbox,outbox,replyOutbox);
+}
 function filtered(){return rows.filter(r=>(view!=='day'||r.date===date)&&(view!=='pending'||(!reservationIsPast(r)&&(['Offen','Rückfrage nötig'].includes(r.status)||outbox.some(o=>o.reservation_id===r.id&&o.state!=='sent'))))&&(!status||r.status===status)&&(!search||JSON.stringify({...guest(r),note:r.note,table:r.table_no}).toLocaleLowerCase('de-CH').includes(search.toLocaleLowerCase('de-CH')))).sort(view==='day'?(a,b)=>compareDayReservations(a,b,daySort):cancellationsLast);}
 function render(){
  mailboxController?.dispose();mailboxController=null;disposeVouchers?.();disposeVouchers=null;

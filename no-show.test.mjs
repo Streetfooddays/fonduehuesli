@@ -14,13 +14,14 @@ const details = {name: 'Test Gast', email: 'guest@example.invalid', street: 'Tes
   explanation: 'Testrechnung gemäss Reservationshinweis.'};
 const code = stripTypeScriptTypes(fs.readFileSync('server/no-show/index.ts', 'utf8').replace(/^import .*\n/gm, ''), {mode: 'strip'});
 
-function setup({active = true, currentBooking = booking, failure = '', copyFails = false, holdSend = null} = {}) {
+function setup({active = true, currentBooking = booking, failure = '', copyFails = false, holdSend = null, existingSent = false} = {}) {
   let handler;
   let sent = 0;
   let sentMessage;
   let invoice = {id: 'invoice-test', invoice_no: 'NS-1', reservation_id: booking.id,
     reservation_snapshot: booking, details: {...normalizeInvoice(details)}, state: 'draft',
-    revision: 2, document: 'UERG', created_at: '2026-12-12T12:00:00Z'};
+    number: 1, resend_attempt: 0, resend_state: 'none', payment_status: 'unknown', revision: 2, document: 'UERG', created_at: '2026-12-12T12:00:00Z'};
+  if (existingSent) Object.assign(invoice, {state: 'sent', sent_at: '2026-12-12T13:00:00Z'});
   const client = {
     auth: {getUser: async token => ({data: {user: token === 'valid' ? {id: 'test-user', email_confirmed_at: 'yes'} : null}})},
     from(name) {
@@ -28,6 +29,9 @@ function setup({active = true, currentBooking = booking, failure = '', copyFails
       const predicates = [];
       const query = {
         select: () => query,
+        order: () => query,
+        lt: () => query,
+        limit: async () => ({data: [{...invoice}]}),
         eq: (key, value) => {predicates.push(row => row[key] === value); return query;},
         in: (key, values) => {predicates.push(row => values.includes(row[key])); return query;},
         update: value => {patch = value; return query;},
@@ -133,4 +137,55 @@ test('full mail preview exactly matches sent content and uses saved reservation 
   assert.equal(app.sentMessage.subject, preview.subject);
   assert.equal(app.sentMessage.to[0], preview.to);
   assert.equal(app.sentMessage.attachments[0].filename, preview.attachment);
+});
+
+
+test('overview lists existing stored invoices without sending or including the PDF', async () => {
+  const app = setup({existingSent:true});
+  const result = await (await app.request({action:'list'})).json();
+  assert.equal(result.invoices.length, 1);
+  assert.equal(result.invoices[0].invoice_no, 'NS-1');
+  assert.equal(result.invoices[0].payment_status, 'unknown');
+  assert.equal(result.invoices[0].document, undefined);
+  assert.equal(app.sent, 0);
+  assert.equal((await app.request({action:'list'}, 'invalid')).status, 401);
+  assert.equal((await setup({active:false}).request({action:'list'})).status, 403);
+});
+test('manually recorded payment changes do not send or modify the original invoice', async () => {
+  const app = setup({existingSent:true});
+  const paid = await app.request({action:'payment',payment_status:'paid',previous_status:'unknown'});
+  assert.equal(paid.status, 200);
+  assert.equal(app.invoice.payment_status,'paid');
+  assert.ok(app.invoice.paid_at);
+  assert.equal(app.invoice.sent_at,'2026-12-12T13:00:00Z');
+  assert.equal(app.invoice.document,'UERG');
+  assert.equal(app.sent,0);
+  assert.equal((await app.request({action:'payment',payment_status:'open',previous_status:'unknown'})).status,400);
+});
+test('explicit resend keeps original PDF and timestamp and blocks duplicate clicks', async () => {
+  let release;
+  const holdSend=new Promise(resolve=>release=resolve);
+  const app=setup({existingSent:true,holdSend,currentBooking:{...booking,arrived:true}});
+  const payload={action:'resend',revision:2,resend_attempt:0,reviewed:true};
+  assert.equal((await app.request({...payload,reviewed:false})).status,400);
+  const first=app.request(payload);
+  while(!app.sent) await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await app.request(payload)).status,400);
+  release();
+  assert.equal((await first).status,200);
+  assert.equal(app.sent,1);
+  assert.equal(app.invoice.sent_at,'2026-12-12T13:00:00Z');
+  assert.equal(app.invoice.resend_state,'sent');
+  assert.ok(app.invoice.last_resent_at);
+  assert.equal(app.invoice.document,'UERG');
+  assert.equal((await app.request(payload)).status,400);
+});
+test('uncertain resend keeps original dispatch state and blocks new attempts', async () => {
+  const app=setup({existingSent:true,failure:'1aHosting hat den Versandstatus nicht bestätigt.'});
+  const payload={action:'resend',revision:2,resend_attempt:0,reviewed:true};
+  assert.equal((await app.request(payload)).status,502);
+  assert.equal(app.invoice.state,'sent');
+  assert.equal(app.invoice.resend_state,'uncertain');
+  assert.equal((await app.request({...payload,resend_attempt:1})).status,400);
+  assert.equal(app.sent,1);
 });

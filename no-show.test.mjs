@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
-import {canInvoiceNoShow, askNoShowAfterStatusChange, noShowDefaults, swissNow} from './public/no-show-core.mjs';
-import {noShowMailPreview} from './server/no-show/mail-preview.mjs';
+import {canInvoiceNoShow, askNoShowAfterStatusChange, noShowDefaults, swissNow, canRemindInvoice, reminderDeadline} from './public/no-show-core.mjs';
+import {noShowMailPreview,noShowReminderPreview} from './server/no-show/mail-preview.mjs';
 import {normalizeInvoice} from './server/no-show/validation.mjs';
 
 const booking = {id: 'booking-test', date: '2000-12-01', time: '18:00', people: 3,
@@ -14,14 +14,15 @@ const details = {name: 'Test Gast', email: 'guest@example.invalid', street: 'Tes
   explanation: 'Testrechnung gemäss Reservationshinweis.'};
 const code = stripTypeScriptTypes(fs.readFileSync('server/no-show/index.ts', 'utf8').replace(/^import .*\n/gm, ''), {mode: 'strip'});
 
-function setup({active = true, currentBooking = booking, failure = '', copyFails = false, holdSend = null, existingSent = false} = {}) {
+function setup({active = true, currentBooking = booking, failure = '', copyFails = false, holdSend = null, existingSent = false, overdue = false} = {}) {
   let handler;
   let sent = 0;
   let sentMessage;
   let invoice = {id: 'invoice-test', invoice_no: 'NS-1', reservation_id: booking.id,
     reservation_snapshot: booking, details: {...normalizeInvoice(details)}, state: 'draft',
-    number: 1, resend_attempt: 0, resend_state: 'none', payment_status: 'unknown', revision: 2, document: 'UERG', created_at: '2026-12-12T12:00:00Z'};
+    number: 1, resend_attempt: 0, resend_state: 'none', payment_status: 'unknown', reminder_state: 'none', reminder_attempt:0, reminder_count:0, revision: 2, document: 'UERG', created_at: '2026-12-12T12:00:00Z'};
   if (existingSent) Object.assign(invoice, {state: 'sent', sent_at: '2026-12-12T13:00:00Z'});
+  if (overdue) Object.assign(invoice,{state:'sent',payment_status:'open',details:{...invoice.details,due_on:'2000-12-02'}});
   const client = {
     auth: {getUser: async token => ({data: {user: token === 'valid' ? {id: 'test-user', email_confirmed_at: 'yes'} : null}})},
     from(name) {
@@ -33,6 +34,7 @@ function setup({active = true, currentBooking = booking, failure = '', copyFails
         lt: () => query,
         limit: async () => ({data: [{...invoice}]}),
         eq: (key, value) => {predicates.push(row => row[key] === value); return query;},
+        neq: (key, value) => {predicates.push(row => row[key] !== value); return query;},
         in: (key, values) => {predicates.push(row => values.includes(row[key])); return query;},
         update: value => {patch = value; return query;},
         async maybeSingle() {
@@ -49,7 +51,7 @@ function setup({active = true, currentBooking = booking, failure = '', copyFails
     },
   };
   const sandbox = {
-    createClient: () => client, canInvoiceNoShow, swissNow, normalizeInvoice, noShowMailPreview,
+    createClient: () => client, canInvoiceNoShow, swissNow, normalizeInvoice, noShowMailPreview, canRemindInvoice, reminderDeadline, noShowReminderPreview,
     createInvoice: async () => 'UERG', MAILBOX: 'reservation@fonduehuesli.ch',
     sendStackmail: async message => {sentMessage = message; sent++; if (holdSend) await holdSend; if (failure) throw Error(failure); return {id: '<test@example.invalid>'};},
     saveSentCopy: async () => {if (copyFails) throw Error('IMAP unavailable'); return true;},
@@ -188,4 +190,60 @@ test('uncertain resend keeps original dispatch state and blocks new attempts', a
   assert.equal(app.invoice.resend_state,'uncertain');
   assert.equal((await app.request({...payload,resend_attempt:1})).status,400);
   assert.equal(app.sent,1);
+});
+
+test('reminders only for verified overdue invoices, wait until new deadline, and preserve original amount and PDF',async()=>{
+ const app=setup({overdue:true});
+ const previewResponse=await app.request({action:'reminder_preview'});
+ assert.equal(previewResponse.status,200);
+ const {preview,revision,reminder_attempt}=await previewResponse.json();
+ assert.equal(app.sent,0);
+ assert.match(preview.text,/CHF 45.50/);
+ assert.equal(preview.due_on,reminderDeadline());
+ const payload={action:'remind',revision,reminder_attempt,due_on:preview.due_on,reviewed:true};
+ assert.equal((await app.request({...payload,reviewed:false})).status,400);
+ assert.equal((await app.request({...payload,due_on:'2000-12-03'})).status,400);
+ assert.equal((await app.request(payload)).status,200);
+ assert.equal(app.sent,1);
+ assert.equal(app.sentMessage.text,preview.text);
+ assert.equal(app.sentMessage.attachments[0].content.toString(),'PDF');
+ assert.equal(app.invoice.details.due_on,'2000-12-02');
+ assert.equal(app.invoice.reminder_count,1);
+ assert.equal(app.invoice.reminder_due_on,preview.due_on);
+ assert.equal((await app.request({action:'reminder_preview'})).status,400);
+ assert.equal((await app.request(payload)).status,400);
+ const unknown=setup({existingSent:true});
+ assert.equal((await unknown.request({action:'reminder_preview'})).status,400);
+ const paid=setup({overdue:true});
+ await paid.request({action:'payment',previous_status:'open',payment_status:'paid'});
+ assert.equal((await paid.request({action:'reminder_preview'})).status,400);
+ assert.equal(paid.sent,0);
+});
+test('concurrent reminder sends and a concurrent payment update are blocked',async()=>{
+ let release;
+ const holdSend=new Promise(resolve=>release=resolve);
+ const app=setup({overdue:true,holdSend});
+ const {preview,revision,reminder_attempt}=await (await app.request({action:'reminder_preview'})).json();
+ const payload={action:'remind',revision,reminder_attempt,due_on:preview.due_on,reviewed:true};
+ const first=app.request(payload);
+ while(!app.sent) await new Promise(resolve=>setImmediate(resolve));
+ assert.equal((await app.request(payload)).status,400);
+ assert.equal((await app.request({action:'payment',previous_status:'open',payment_status:'paid'})).status,400);
+ release();
+ assert.equal((await first).status,200);
+ assert.equal(app.sent,1);
+});
+test('uncertain reminder blocks retry; no duplicate delivery when Sent copy fails',async()=>{
+ const app=setup({overdue:true,failure:'1aHosting hat den Versandstatus nicht bestätigt.'});
+ const {preview,revision,reminder_attempt}=await (await app.request({action:'reminder_preview'})).json();
+ const payload={action:'remind',revision,reminder_attempt,due_on:preview.due_on,reviewed:true};
+ assert.equal((await app.request(payload)).status,502);
+ assert.equal(app.invoice.reminder_state,'uncertain');
+ assert.equal((await app.request({action:'reminder_preview'})).status,400);
+ assert.equal(app.sent,1);
+ const copy=setup({overdue:true,copyFails:true});
+ assert.equal((await copy.request(payload)).status,200);
+ assert.equal(copy.invoice.reminder_state,'sent');
+ assert.equal(copy.invoice.reminder_copy,false);
+ assert.equal(copy.sent,1);
 });

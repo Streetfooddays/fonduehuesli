@@ -33,3 +33,16 @@ export function noShowDefaults(booking) {
     explanation: noShowTerms + '\n\nDa Sie zu Ihrer Reservation nicht erschienen sind, stellen wir Ihnen die folgende Umtriebsentschädigung in Rechnung.',
   };
 }
+
+export function canRemindInvoice(row, today = swissNow().date) {
+  if (row?.state !== 'sent' || row.payment_status !== 'open' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(row.details?.due_on || '') || row.details.due_on >= today ||
+      !row.details?.email || ['sending','uncertain'].includes(row.reminder_state)) return false;
+  return !row.reminder_due_on || row.reminder_due_on < today;
+}
+
+export function reminderDeadline(today = swissNow().date) {
+  const due = new Date(today + 'T12:00:00Z');
+  due.setUTCDate(due.getUTCDate() + 10);
+  return due.toISOString().slice(0, 10);
+}

@@ -1,10 +1,11 @@
 import {escapeHTML as e} from './core.mjs';
-import {swissNow} from './no-show-core.mjs';
+import {swissNow, canRemindInvoice} from './no-show-core.mjs';
 
 const dates = value => value ? String(value).slice(0, 10).split('-').reverse().join('.') : '–';
 const timestamp = value => value ? new Intl.DateTimeFormat('de-CH', {dateStyle:'short',timeStyle:'short',timeZone:'Europe/Zurich'}).format(new Date(value)) : '–';
 const money = cents => 'CHF ' + (Number(cents || 0)/100).toFixed(2);
 const dispatch = {draft:'Entwurf',sending:'Versand läuft',failed:'Versand fehlgeschlagen',uncertain:'Versand unklar',sent:'Versendet'};
+const reminder = {sending:'Mahnversand läuft',failed:'Mahnversand fehlgeschlagen',uncertain:'Mahnversand unklar – Postfach prüfen'};
 const resend = {sending:'Erneuter Versand läuft',failed:'Erneuter Versand fehlgeschlagen',uncertain:'Erneuter Versand unklar'};
 export function paymentLabel(row, today = swissNow().date) {
   if (row.state !== 'sent') return '–';
@@ -13,11 +14,18 @@ export function paymentLabel(row, today = swissNow().date) {
   return 'Nicht geprüft';
 }
 
+function permanentReminderInfo(row,label) {
+  if (row.state!=='sent' || row.payment_status==='paid') return '';
+  if (label==='Nicht geprüft') return '<small>Zahlung zuerst prüfen</small>';
+  if (row.reminder_due_on && row.reminder_due_on>=swissNow().date) return '<small>Mahnfrist läuft</small>';
+  return '';
+}
+
 export function renderNoShowOverview(root, {req, notice}) {
   let invoices = [], busy = false, disposed = false, query = '', filter = 'all';
   const call = body => req('/functions/v1/no-show', {method:'POST',body,timeoutMs:60000});
   root.innerHTML = `<section class="card"><h2>No-Show-Rechnungen</h2>
-    <p class="muted">Gespeicherte Originalrechnungen. Zahlungseingänge manuell bestätigen. Ein erneuter Versand erfolgt nur nach ausdrücklicher Bestätigung.</p>
+    <p class="muted">Gespeicherte Originalrechnungen. Zahlungseingänge manuell bestätigen. Mahnungen für überfällige, offene Rechnungen und erneuter Rechnungsversand erfolgen nur nach ausdrücklicher Bestätigung.</p>
     <div class="toolbar"><label>Suchen<input data-ns-search placeholder="Name, E-Mail, Rechnungsnummer"></label>
     <label>Filter<select data-ns-filter><option value="all">Alle Rechnungen</option><option value="sent">Versendet</option><option value="Nicht geprüft">Zahlung nicht geprüft</option><option value="Offen">Offen</option><option value="Überfällig">Überfällig</option><option value="Bezahlt">Bezahlt</option></select></label>
     <button class="secondary" data-ns-reload>Aktualisieren</button></div>
@@ -31,7 +39,7 @@ export function renderNoShowOverview(root, {req, notice}) {
       return matches && (filter === 'all' || filter === r.state || filter === paymentLabel(r));
     });
     $('[data-ns-list]').innerHTML = `<p class="muted">${visible.length} von ${invoices.length} Rechnungen</p>
-      <div class="sheet"><div class="table-scroll"><table><thead><tr><th>Rechnung</th><th>Rechnungsempfänger</th><th>Reservation</th><th>Betrag</th><th>Versandstatus</th><th>Zahlbar bis</th><th>Zahlungsstatus</th><th>Aktionen</th></tr></thead><tbody>${visible.map(r => {
+      <div class="sheet"><div class="table-scroll"><table><thead><tr><th>Rechnung</th><th>Rechnungsempfänger</th><th>Reservation</th><th>Betrag</th><th>Versandstatus</th><th>Zahlbar bis</th><th>Zahlungsstatus</th><th>Mahnung</th><th>Aktionen</th></tr></thead><tbody>${visible.map(r => {
         const d = r.details || {}, label = paymentLabel(r);
         const selected = value => r.payment_status === value ? ' selected' : '';
         return `<tr><td><strong>${e(r.invoice_no)}</strong><small>${dates(r.created_at)}</small></td>
@@ -42,9 +50,12 @@ export function renderNoShowOverview(root, {req, notice}) {
           ${resend[r.resend_state] ? `<small>${e(resend[r.resend_state])}</small>` : ''}</td>
           <td>${dates(d.due_on)}</td><td><strong>${e(label)}</strong>
           ${r.state==='sent' ? `<select data-ns-payment="${e(r.reservation_id)}" aria-label="Zahlungsstatus ${e(r.invoice_no)}"><option value="unknown"${selected('unknown')}>Nicht geprüft</option><option value="open"${selected('open')}>Offen</option><option value="paid"${selected('paid')}>Bezahlt</option></select>${r.paid_at ? `<small>${timestamp(r.paid_at)}</small>` : ''}` : ''}</td>
+          <td>${r.last_reminded_at ? `<strong>${e(r.reminder_count)}× versendet</strong><small>${timestamp(r.last_reminded_at)}</small><small>Neue Frist: ${dates(r.reminder_due_on)}</small>${r.reminder_copy===false?'<small>Gesendet-Kopie nicht bestätigt</small>':''}` : '–'}
+          ${reminder[r.reminder_state] ? `<small>${e(reminder[r.reminder_state])}</small>` : ''}</td>
           <td><div class="toolbar"><button class="secondary small" data-ns-pdf="${e(r.reservation_id)}">PDF</button>
-          ${r.state==='sent' ? `<button class="secondary small" data-ns-resend="${e(r.reservation_id)}" ${['sending','uncertain'].includes(r.resend_state)?'disabled':''}>Erneut versenden</button>` : ''}</div></td></tr>`;
-      }).join('') || '<tr><td colspan="8" class="empty">Keine Rechnungen für diese Auswahl.</td></tr>'}</tbody></table></div></div>`;
+          ${r.state==='sent' ? `<button class="secondary small" data-ns-resend="${e(r.reservation_id)}" ${['sending','uncertain'].includes(r.resend_state)?'disabled':''}>Erneut versenden</button>` : ''}
+          ${canRemindInvoice(r) ? `<button class="secondary small" data-ns-remind="${e(r.reservation_id)}">${r.reminder_count ? 'Weitere Mahnung' : 'Mahnung senden'}</button>` : permanentReminderInfo(r,label)}</div></td></tr>`;
+      }).join('') || '<tr><td colspan="9" class="empty">Keine Rechnungen für diese Auswahl.</td></tr>'}</tbody></table></div></div>`;
     const find = id => invoices.find(r => r.reservation_id === id);
     root.querySelectorAll('[data-ns-pdf]').forEach(button => button.onclick = () => run(async () => {
       const {invoice} = await call({action:'get',reservation_id:button.dataset.nsPdf});
@@ -61,6 +72,17 @@ export function renderNoShowOverview(root, {req, notice}) {
       run(async () => {
         await call({action:'payment',reservation_id:row.reservation_id,payment_status:value,previous_status:row.payment_status});
         feedback('Zahlungsstatus gespeichert.');
+      });
+    });
+    root.querySelectorAll('[data-ns-remind]').forEach(button => button.onclick = () => {
+      const row=find(button.dataset.nsRemind);
+      if (busy || !row) return;
+      run(async () => {
+        const {preview,revision,reminder_attempt}=await call({action:'reminder_preview',reservation_id:row.reservation_id});
+        if (disposed || !window.confirm('Mahnung an '+preview.to+' senden?\n\nBetreff: '+preview.subject+'\n\n'+preview.text+'\n\nAnhang: '+preview.attachment)) return;
+        const result=await call({action:'remind',reservation_id:row.reservation_id,revision,reminder_attempt,due_on:preview.due_on,reviewed:true});
+        notice(result.warning || 'Mahnung versendet.');
+        feedback(result.warning || 'Mahnung versendet.');
       });
     });
     root.querySelectorAll('[data-ns-resend]').forEach(button => button.onclick = () => {

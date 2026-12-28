@@ -1,11 +1,11 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {Buffer} from 'node:buffer';
-import {canInvoiceNoShow, swissNow} from './no-show-core.mjs';
+import {canInvoiceNoShow, swissNow, canRemindInvoice, reminderDeadline} from './no-show-core.mjs';
 import {normalizeInvoice} from './validation.mjs';
 import {createInvoice} from './documents.mjs';
 import {MAILBOX, sendStackmail} from './smtp.ts';
 import {saveSentCopy} from './mail.ts';
-import {noShowMailPreview} from './mail-preview.mjs';
+import {noShowMailPreview, noShowReminderPreview} from './mail-preview.mjs';
 
 const cors = {
   'Access-Control-Allow-Origin': 'https://fonduehuesli-reservationen.onrender.com',
@@ -27,7 +27,7 @@ async function rpc(name: string, args: unknown) {
 function response(row: any) {
   return row ? {...row, mail_preview: noShowMailPreview(row), created_by: undefined, reservation_snapshot: undefined} : null;
 }
-const overviewColumns = 'id,number,invoice_no,reservation_id,reservation_snapshot,details,state,revision,created_at,sent_at,sent_copy,payment_status,paid_at,resend_state,resend_attempt,last_resent_at,resend_copy';
+const overviewColumns = 'id,number,invoice_no,reservation_id,reservation_snapshot,details,state,revision,created_at,sent_at,sent_copy,payment_status,paid_at,resend_state,resend_attempt,last_resent_at,resend_copy,reminder_state,reminder_attempt,reminder_count,last_reminded_at,reminder_due_on,reminder_copy';
 function summary(row: any) {
   return {
     id: row.id, number: row.number, invoice_no: row.invoice_no, reservation_id: row.reservation_id,
@@ -38,6 +38,8 @@ function summary(row: any) {
     sent_copy: row.sent_copy, payment_status: row.payment_status, paid_at: row.paid_at,
     resend_state: row.resend_state, resend_attempt: row.resend_attempt, last_resent_at: row.last_resent_at,
     resend_copy: row.resend_copy,
+    reminder_state: row.reminder_state, reminder_attempt: row.reminder_attempt, reminder_count: row.reminder_count,
+    last_reminded_at: row.last_reminded_at, reminder_due_on: row.reminder_due_on, reminder_copy: row.reminder_copy,
   };
 }
 async function bookingFor(id: string) {
@@ -75,9 +77,46 @@ Deno.serve(async request => {
         throw Error('Zahlungsstatus prüfen.');
       const saved = await checked(table().update({payment_status: body.payment_status,
         paid_at: body.payment_status === 'paid' ? (row.paid_at || new Date().toISOString()) : null})
-        .eq('id', row.id).eq('state', 'sent').eq('payment_status', body.previous_status).select().maybeSingle());
+        .eq('id', row.id).eq('state', 'sent').eq('payment_status', body.previous_status).neq('reminder_state', 'sending').select().maybeSingle());
       if (!saved) throw Error('Der Zahlungsstatus wurde geändert. Bitte aktualisieren.');
       return answer({invoice: summary(saved)});
+    }
+    if (body.action === 'reminder_preview' || body.action === 'remind') {
+      if (!row || !row.document || !canRemindInvoice(row))
+        throw Error('Mahnung nur für versendete, überfällige und als offen geprüfte Rechnungen. Bei unklarem Versand bitte das Postfach prüfen.');
+      const due = reminderDeadline();
+      const preview = noShowReminderPreview(row, due);
+      if (body.action === 'reminder_preview') return answer({preview, revision: row.revision, reminder_attempt: row.reminder_attempt});
+      if (body.reviewed !== true || row.revision !== body.revision ||
+          row.reminder_attempt !== body.reminder_attempt || body.due_on !== due)
+        throw Error('Bitte die aktuelle Mahnung und den Empfänger erneut prüfen.');
+      const attempt = row.reminder_attempt + 1;
+      const claimed = await checked(table().update({reminder_state: 'sending', reminder_attempt: attempt})
+        .eq('id', row.id).eq('state', 'sent').eq('payment_status', 'open').eq('revision', row.revision)
+        .eq('reminder_attempt', row.reminder_attempt).in('reminder_state', ['none','sent','failed']).select().maybeSingle());
+      if (!claimed) throw Error('Rechnung oder Mahnstatus wurde geändert. Bitte aktualisieren.');
+      row = claimed;
+      const message = {from: preview.from, to: [preview.to], reply_to: MAILBOX,
+        subject: preview.subject, text: preview.text,
+        attachments: [{filename: preview.attachment, content: Buffer.from(row.document, 'base64')}]};
+      let delivered;
+      try {
+        delivered = await sendStackmail(message, 'no-show/' + row.id + '/reminder/' + attempt, rpc);
+      } catch (error) {
+        const errorText = error instanceof Error ? error.message : '';
+        const safeRetry = errorText.startsWith('1aHosting hat die Nachricht abgelehnt.');
+        await checked(table().update({reminder_state: safeRetry ? 'failed' : 'uncertain'})
+          .eq('id', row.id).eq('reminder_attempt', attempt).eq('reminder_state', 'sending'));
+        return answer({error: safeRetry ? errorText : 'Mahnversand unklar. Bitte vor einem weiteren Versand das Postfach prüfen.'}, 502);
+      }
+      row = await checked(table().update({reminder_state: 'sent', reminder_count: row.reminder_count + 1,
+        last_reminded_at: new Date().toISOString(), reminder_due_on: due, reminder_copy: false})
+        .eq('id', row.id).eq('reminder_attempt', attempt).eq('reminder_state', 'sending').select().single());
+      let copied = false;
+      try {copied = await saveSentCopy(message, delivered.id);} catch { /* SMTP accepted. */ }
+      if (copied) await checked(table().update({reminder_copy: true}).eq('id', row.id).eq('reminder_attempt', attempt));
+      return answer({invoice: summary({...row, reminder_copy: copied}), warning: copied ? '' :
+        'Mahnung versendet. Kopie im Gesendet-Ordner konnte nicht bestätigt werden.'});
     }
     if (body.action === 'resend') {
       if (!row || row.state !== 'sent' || !row.document || body.reviewed !== true ||

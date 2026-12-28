@@ -9,5 +9,7 @@
  function track(kind){if(kind==='ping'&&document.visibilityState!=='visible')return;identity();last=Date.now();fetch('https://lfngszulhqncyqkxlcbs.supabase.co/rest/v1/rpc/website_track',{method:'POST',headers:{apikey:'sb_publishable_u_9eWGABqMzXDZ6bvjRSBQ_8YH176Fw','Content-Type':'application/json'},body:JSON.stringify({p:{session,id:crypto.randomUUID(),page:location.pathname,source:source(),kind}}),keepalive:true}).catch(()=>{});}
  track('view');setInterval(()=>track('ping'),30000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>30000)track('ping');});
- document.addEventListener('click',ev=>{const a=ev.target.closest?.('a[href]');if(!a)return;try{const u=new URL(a.href);if((u.hostname==='blick.ch'||u.hostname.endsWith('.blick.ch'))&&/6b3ve17/.test(u.pathname))track('vote');}catch{}});
+ function trackLink(ev){const a=ev.target.closest?.('a[href]');if(!a)return;try{const u=new URL(a.href);if(a.matches('a.fh-wg-order')&&['artoffondue.ch','www.artoffondue.ch'].includes(u.hostname)&&u.pathname.replace(/\/$/,'')==='/de/fondue/zueri-fondue-weissgold')track('popup_weissgold');else if((u.hostname==='blick.ch'||u.hostname.endsWith('.blick.ch'))&&/6b3ve17/.test(u.pathname))track('vote');}catch{}}
+ document.addEventListener('click',trackLink,true);
+ document.addEventListener('auxclick',ev=>{if(ev.button===1)trackLink(ev);},true);
 })();
